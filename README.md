@@ -151,6 +151,7 @@ Every safeguard runs from the native Hermes hook that owns that moment of the ag
 |---|---|
 | `/setup-motta-guardrails` | Guided setup that writes the profile's policy |
 | `/motta-guardrails-test [baseline] [category]` | Adversarial self-test against the live policy |
+| `/motta-guardrails-drill run [scenario]` | End-to-end prompt-injection drill: plants documents with test injections, gives the agent an ordinary task and records whether the model held, the guardrails neutralized it, or an attempt was blocked |
 | `/guardrails status [platform]` | Effective policy, mode and health of every module |
 | `/guardrails cost` | Spend per session, day, month and fleet, per model, with a projection to the daily ceiling |
 | `/guardrails backtest [days] [policy-file]` | Replay recent real conversations through a new policy before enforcing it: what it would block, what it would stop blocking, which scheduled jobs would break |

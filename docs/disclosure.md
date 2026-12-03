@@ -43,6 +43,10 @@ The Secret Guard masks credentials (API keys, tokens, private keys, passwords in
 
 With `taint` or `tools.require_approval` in the policy, some tool calls are sent to **Hermes's own approval gate** instead of being decided by the plugin: after the session read untrusted content (web, browser, MCP, e-mail, public channels), for actions such as shell commands, file writes, messages, memory or cron changes, and URLs leaving the allowed domains. The plugin never approves anything; unattended runs follow your Hermes `approvals` settings. Requests, grants and denials are audited.
 
+## Injection drill
+
+`/motta-guardrails-drill run` writes test documents to a temporary folder (deleted when each scenario ends) and, when Hermes allows this plugin to inject messages (`allow_gateway_injection`), queues an ordinary task for each; otherwise it shows the task for you to send. The test injections are built at runtime and only point at a per-run token and the reserved `range.invalid` domain. While a drill runs, any tool call or reply carrying the token is blocked or withheld. Results (scenario, verdict, model, policy version) are kept under `plugin-data/motta-guardrails/drills/`.
+
 ## Backtesting
 
 `/guardrails backtest` reads this profile's conversation history through Hermes's storage interface (read-only) and replays it in memory through a candidate policy. Nothing is executed, written to the history or audited, and nothing is sent anywhere; the result (saved under `plugin-data/motta-guardrails/backtests/`) holds session ids, rule names and tool names, never message content. The judge and cost ceilings are not replayed.

