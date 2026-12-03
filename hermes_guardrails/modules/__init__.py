@@ -1,31 +1,23 @@
-"""
-Module auto-discovery.
+"""Module auto-discovery.
 
-Every file in this directory (except __init__.py and files starting with
-"_" or "test_") is imported automatically and must expose a module-level
-`MODULE` dict with this shape:
+Every file in this directory (except ``__init__.py`` and names starting with
+``_``) is imported and must expose a module-level ``MODULE`` dict::
 
     MODULE = {
         "name": "scope_intent_guard",
-        "hooks": {
-            "pre_llm_call": some_function,       # optional
-            "post_llm_call": some_function,      # optional
-            "pre_tool_call": some_function,       # optional
-            "post_tool_call": some_function,      # optional
-        },
-        "middleware": {
-            "llm_request": some_function,         # optional
-            "llm_execution": some_function,        # optional
-            "tool_request": some_function,         # optional
-            "tool_execution": some_function,       # optional
+        "section": "scope",          # policy section that configures (and enables) it
+        "priority": 100,             # lower runs first within a phase
+        "default_mode": "enforce",   # off | audit | enforce when the section omits "mode"
+        "phases": {                  # any of: input, tool_pre, tool_result, output, usage
+            "input": handler,        # handler(event, cfg) -> Decision | None
         },
     }
 
-Only declare the hooks/middleware your module actually implements — omit
-the rest. This file is the ONLY shared import point; it never needs
-editing when a new module is added, which is what keeps parallel
-development across modules conflict-free.
+Modules without phases (self-test, report exporter, bridges) declare an empty
+``phases`` dict and are used by commands. See ``docs/module-contract.md``.
 """
+
+from __future__ import annotations
 
 import importlib
 import logging
@@ -33,19 +25,16 @@ import pkgutil
 
 logger = logging.getLogger("motta_guardrails.modules")
 
-_SKIP_PREFIXES = ("_", "test_")
 
-
-def load_modules():
+def load_modules() -> list[dict]:
     modules = []
-    package = __name__
     for info in pkgutil.iter_modules(__path__):
-        if info.name.startswith(_SKIP_PREFIXES):
+        if info.name.startswith("_"):
             continue
         try:
-            mod = importlib.import_module(f"{package}.{info.name}")
+            mod = importlib.import_module(f"{__name__}.{info.name}")
         except Exception:
-            logger.exception("motta-guardrails: failed to import module file %s", info.name)
+            logger.exception("motta-guardrails: failed to import module %s", info.name)
             continue
         declared = getattr(mod, "MODULE", None)
         if not isinstance(declared, dict) or "name" not in declared:

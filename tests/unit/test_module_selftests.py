@@ -26,6 +26,6 @@ def test_module_self_test(name, tmp_path):
     env = {**os.environ, "HERMES_HOME": str(tmp_path), "HOME": str(tmp_path)}
     proc = subprocess.run(
         [sys.executable, "-m", f"hermes_guardrails.modules.{name}"],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=120,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
     )
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]

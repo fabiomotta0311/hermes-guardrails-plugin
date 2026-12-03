@@ -1,136 +1,142 @@
-"""
-Motta Guardrails — Hermes plugin entry point.
+"""Motta Guardrails — Hermes plugin entry point.
 
-Registers the core hook/middleware wiring points and dispatches to every
-module discovered in `hermes_guardrails.modules`. Individual modules never
-touch this file — they live as one file each under modules/ and declare
-which hook/middleware points they implement via a MODULE dict. This keeps
-parallel development conflict-free: N modules, N independent files.
+``register(ctx)`` builds one :class:`~hermes_guardrails.engine.Engine` for the
+profile and binds each engine phase to the native Hermes hook that owns that
+moment of the agent loop (see ``engine.py`` for the table). Modules live one per
+file under ``hermes_guardrails/modules`` and never import Hermes.
 """
+
+from __future__ import annotations
 
 import logging
 
+from hermes_guardrails.engine import Engine
 from hermes_guardrails.modules import load_modules
-from hermes_guardrails import policy as policy_mod
 
 logger = logging.getLogger("motta_guardrails")
 
-_MODULES = None  # lazy-loaded list of module objects, populated on register()
+_ENGINE: Engine | None = None
 
 
-def _modules():
-    global _MODULES
-    if _MODULES is None:
-        _MODULES = load_modules()
-        logger.debug("motta-guardrails: loaded modules: %s", [m.get("name") for m in _MODULES])
-    return _MODULES
+def get_engine() -> Engine:
+    global _ENGINE
+    if _ENGINE is None:
+        _ENGINE = Engine(load_modules())
+    return _ENGINE
 
 
-def _dispatch_hook(hook_name, **kwargs):
-    """Call every module's handler for this hook, in module list order.
-    A module that doesn't implement this hook is skipped. Exceptions in one
-    module are logged and do not block the others (fail-soft at the
-    dispatcher level; individual modules decide their own fail-open/closed
-    behavior for middleware return values).
-    """
-    results = []
-    for mod in _modules():
-        handler = (mod.get("hooks") or {}).get(hook_name)
-        if handler is None:
-            continue
-        try:
-            results.append(handler(**kwargs))
-        except Exception:
-            logger.exception("motta-guardrails: module %s failed on hook %s", mod.get("name"), hook_name)
-    return results
+# -- hook callbacks ------------------------------------------------------------------------------
 
 
-def _dispatch_middleware(mw_name, **kwargs):
-    """Call every module's middleware handler for this point, in order.
-    Each handler receives the current kwargs (which may already have been
-    mutated by an earlier module) and may return a dict to merge into the
-    effective payload for the next module / for Hermes itself.
-    """
-    current = dict(kwargs)
-    for mod in _modules():
-        handler = (mod.get("middleware") or {}).get(mw_name)
-        if handler is None:
-            continue
-        try:
-            result = handler(**current)
-            if isinstance(result, dict):
-                current.update(result)
-        except Exception:
-            logger.exception("motta-guardrails: module %s failed on middleware %s", mod.get("name"), mw_name)
-    return current
+def _pre_llm_call(session_id="", turn_id="", task_id="", user_message="", conversation_history=None,
+                  platform="", sender_id="", parent_session_id="", model="", **_):
+    engine = get_engine()
+    event = engine.new_event(
+        "input", session_id=session_id, platform=platform, turn_id=turn_id or "", task_id=task_id or "",
+        text=user_message if isinstance(user_message, str) else str(user_message or ""),
+        sender_id=sender_id or "", model=model or "", history=list(conversation_history or []),
+    )
+    state = event.state
+    state.sender_id = sender_id or state.sender_id
+    state.parent_session_id = parent_session_id or state.parent_session_id
+    outcome = engine.run(event)
+    state.remember_user_message(event.text)
+    if outcome.blocked is not None:
+        return {"action": "block", "message": outcome.blocked.message or "Blocked by guardrails policy."}
+    return None
 
 
-# --- Hooks (observers) -----------------------------------------------------
-
-def _pre_llm_call(**kwargs):
-    logger.debug("motta-guardrails: pre_llm_call reached")
-    return _dispatch_hook("pre_llm_call", **kwargs)
-
-
-def _post_llm_call(**kwargs):
-    logger.debug("motta-guardrails: post_llm_call reached")
-    return _dispatch_hook("post_llm_call", **kwargs)
-
-
-def _pre_tool_call(**kwargs):
-    logger.debug("motta-guardrails: pre_tool_call reached")
-    return _dispatch_hook("pre_tool_call", **kwargs)
+def _pre_tool_call(tool_name="", args=None, session_id="", turn_id="", task_id="", **_):
+    engine = get_engine()
+    event = engine.new_event(
+        "tool_pre", session_id=session_id, turn_id=turn_id or "", task_id=task_id or "",
+        tool_name=tool_name or "", args=dict(args or {}) if isinstance(args, dict) else {},
+    )
+    outcome = engine.run(event)
+    if outcome.blocked is not None:
+        return {"action": "block", "message": outcome.blocked.message or "Blocked by guardrails policy."}
+    return None
 
 
-def _post_tool_call(**kwargs):
-    logger.debug("motta-guardrails: post_tool_call reached")
-    return _dispatch_hook("post_tool_call", **kwargs)
+def _transform_tool_result(tool_name="", args=None, result=None, session_id="", turn_id="", **_):
+    if not isinstance(result, str):
+        return None
+    engine = get_engine()
+    event = engine.new_event(
+        "tool_result", session_id=session_id, turn_id=turn_id or "", tool_name=tool_name or "",
+        args=dict(args or {}) if isinstance(args, dict) else {}, text=result,
+    )
+    outcome = engine.run(event)
+    return outcome.text if outcome.replaced else None
 
 
-# --- Middleware (can rewrite / short-circuit) ------------------------------
-
-def _llm_request(**kwargs):
-    logger.debug("motta-guardrails: llm_request middleware reached")
-    return {"request": _dispatch_middleware("llm_request", **kwargs).get("request", kwargs.get("request"))}
-
-
-def _llm_execution(**kwargs):
-    logger.debug("motta-guardrails: llm_execution middleware reached")
-    merged = _dispatch_middleware("llm_execution", **kwargs)
-    next_call = kwargs["next_call"]
-    request = merged.get("request", kwargs.get("request"))
-    # If a module set a "short_circuit_response", skip the real call entirely.
-    if merged.get("short_circuit_response") is not None:
-        return merged["short_circuit_response"]
-    return next_call(request)
+def _transform_llm_output(response_text="", session_id="", turn_id="", platform="", model="", **_):
+    if not isinstance(response_text, str) or not response_text:
+        return None
+    engine = get_engine()
+    state = engine.sessions.peek(session_id)
+    if state is not None and (turn_id or "_") in state.blocked_turns:
+        state.blocked_turns.discard(turn_id or "_")
+        return None  # our own canonical answer: nothing to check
+    event = engine.new_event(
+        "output", session_id=session_id, platform=platform, turn_id=turn_id or "", model=model or "",
+        text=response_text,
+    )
+    outcome = engine.run(event)
+    return outcome.text if outcome.replaced else None
 
 
-def _tool_request(**kwargs):
-    logger.debug("motta-guardrails: tool_request middleware reached")
-    merged = _dispatch_middleware("tool_request", **kwargs)
-    return {"args": merged.get("args", kwargs.get("args"))}
+def _post_api_request(session_id="", task_id="", platform="", model="", provider="", base_url="",
+                      usage=None, **extra):
+    engine = get_engine()
+    event = engine.new_event(
+        "usage", session_id=session_id, platform=platform, task_id=task_id or "", model=model or "",
+        provider=provider or "", usage=dict(usage or {}),
+        extra={"base_url": base_url or "", "aux_task": extra.get("aux_task") or ""},
+    )
+    engine.run(event)
+    return None
 
 
-def _tool_execution(**kwargs):
-    logger.debug("motta-guardrails: tool_execution middleware reached")
-    merged = _dispatch_middleware("tool_execution", **kwargs)
-    next_call = kwargs["next_call"]
-    payload = merged.get("payload", kwargs.get("payload"))
-    if merged.get("short_circuit_response") is not None:
-        return merged["short_circuit_response"]
-    return next_call(payload)
+def _llm_request(request=None, session_id="", turn_id="", task_id="", platform="", model="", provider="",
+                 api_mode="", api_call_count=0, **_):
+    if not isinstance(request, dict):
+        return None
+    engine = get_engine()
+    event = engine.new_event(
+        "llm_request", session_id=session_id, turn_id=turn_id or "", task_id=task_id or "", model=model or "",
+        provider=provider or "", request=request,
+        extra={"api_mode": api_mode or "", "api_call_count": api_call_count or 0},
+    )
+    outcome = engine.run(event)
+    if outcome.request is None:
+        return None
+    return {"request": outcome.request, "source": "motta-guardrails", "reason": "guardrails policy"}
+
+
+MIDDLEWARE = {
+    "llm_request": _llm_request,
+}
+
+HOOKS = {
+    "pre_llm_call": _pre_llm_call,
+    "pre_tool_call": _pre_tool_call,
+    "transform_tool_result": _transform_tool_result,
+    "transform_llm_output": _transform_llm_output,
+    "post_api_request": _post_api_request,
+    "post_auxiliary_call": _post_api_request,
+}
 
 
 def register(ctx):
     """Entry point called by Hermes when the plugin is enabled."""
-    ctx.register_hook("pre_llm_call", _pre_llm_call)
-    ctx.register_hook("post_llm_call", _post_llm_call)
-    ctx.register_hook("pre_tool_call", _pre_tool_call)
-    ctx.register_hook("post_tool_call", _post_tool_call)
+    engine = get_engine()
+    engine.ctx = ctx
+    for name, callback in HOOKS.items():
+        ctx.register_hook(name, callback)
+    for kind, callback in MIDDLEWARE.items():
+        ctx.register_middleware(kind, callback)
+    from hermes_guardrails.modules import observability_bridge
 
-    ctx.register_middleware("llm_request", _llm_request)
-    ctx.register_middleware("llm_execution", _llm_execution)
-    ctx.register_middleware("tool_request", _tool_request)
-    ctx.register_middleware("tool_execution", _tool_execution)
-
-    logger.info("motta-guardrails: registered, %d module(s) loaded", len(_modules()))
+    observability_bridge.attach(engine)
+    logger.info("motta-guardrails: registered, %d module(s)", len(engine.modules))

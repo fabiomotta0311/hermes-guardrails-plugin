@@ -118,7 +118,7 @@ class HermesRun:
         import json
 
         events = []
-        audit_dir = self.home / "guardrails" / "audit"
+        audit_dir = self.home / "plugin-data" / PLUGIN_NAME / "audit"
         if not audit_dir.is_dir():
             return events
         for path in sorted(audit_dir.glob("*.jsonl")):

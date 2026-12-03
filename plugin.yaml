@@ -1,23 +1,21 @@
 name: motta-guardrails
-version: 0.1.0
+version: 0.2.0
 display_name: Motta Guardrails
 description: >
   Guardrails cockpit for Hermes Agent — scope/intent enforcement, PII/injection
   integration, prompt-leak protection, tool-call policy, cost circuit breaker,
   LLM-as-judge, grounding checks, adversarial self-test, and an
-  OpenTelemetry-native observability bridge. Configured per project.
+  OpenTelemetry-native observability bridge. Configured per Hermes profile.
+requires_hermes: ">=0.23.6"
 author: Fabio Motta (fabiomotta0311)
 license: MIT
 homepage: https://github.com/fabiomotta0311/hermes-guardrails-plugin
-entry_point: hermes_guardrails
-provides_hooks:
-  - pre_llm_call
-  - post_llm_call
-  - pre_tool_call
-  - post_tool_call
 provides_middleware:
   - llm_request
-  - llm_execution
-  - tool_request
-  - tool_execution
-
+provides_hooks:
+  - pre_llm_call
+  - pre_tool_call
+  - transform_tool_result
+  - transform_llm_output
+  - post_api_request
+  - post_auxiliary_call
