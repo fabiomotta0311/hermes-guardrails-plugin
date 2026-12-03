@@ -278,6 +278,7 @@ MODULE = {
     "name": NAME,
     "section": "pii",
     "priority": 15,
+    "default_failure_mode": "open",
     "default_mode": "audit",
     "description": "Detects personal data and tokenises it before it reaches the model provider",
     "phases": {"input": check_input, "llm_request": tokenize_llm_request, "tool_request": restore_tool_args,

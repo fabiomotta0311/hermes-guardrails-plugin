@@ -86,6 +86,7 @@ MODULE = {
     "name": NAME,
     "section": "tools",
     "priority": 40,
+    "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Blocks out-of-policy tool calls before they execute",
     "phases": {"tool_pre": check_tool},

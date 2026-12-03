@@ -184,13 +184,17 @@ def status_text(platform: str | None = None, sender_id: str | None = None) -> st
         lines.append(f"  NOTICE: {engine.policies.notice}")
     if not raw:
         lines.append("  No policy yet: every safeguard is off. Run /setup-motta-guardrails.")
+    lines.append(f"  {'module':<30} {'mode':<8} {'on error':<9} {'runs':>6} {'enforced':>9} {'recorded':>9} {'errors':>7}")
     for spec in engine.modules:
         if not spec.phases:
             continue
         mode = engine.mode_of(spec, effective)
-        health = engine.health.get(spec.name, {})
-        err = f"  errors={health['errors']} last: {health.get('last_error')}" if health.get("errors") else ""
-        lines.append(f"  {spec.name:<30} {mode:<8} phases={','.join(spec.phases)}{err}")
+        failure = engine.failure_mode_of(spec, effective) if mode != "off" else "-"
+        h = engine.health.get(spec.name, {})
+        lines.append(f"  {spec.name:<30} {mode:<8} {failure:<9} {int(h.get('ok') or 0):>6} "
+                     f"{int(h.get('enforced') or 0):>9} {int(h.get('recorded') or 0):>9} {int(h.get('errors') or 0):>7}")
+        if h.get("errors"):
+            lines.append(f"      last error ({h.get('last_error_phase')}): {h.get('last_error')}")
     platforms = sorted((raw.get("platforms") or {}).keys()) if isinstance(raw, dict) else []
     if platforms:
         lines.append("  platform overrides: " + ", ".join(platforms))

@@ -19,6 +19,16 @@ The plugin registers no *execution* middleware (``llm_execution`` /
 ``tool_execution``): every block happens before Hermes starts the call, so there
 is no ``next_call`` to share between modules and nothing can run twice.
 
+When a module raises, its ``failure_mode`` decides (``failure_mode`` in the
+module's section or ``modules.<name>``, else the policy's top-level
+``failure_mode``, else the module default): ``closed`` blocks the input/tool call
+or replaces the tool result/answer with a safe message; ``open`` lets it through.
+Both are recorded (``action: error``, ``detail.handled: blocked|bypassed``); the
+request-rewrite phases (``llm_request``, ``tool_request``) and ``usage`` cannot block
+and are always ``bypassed``. A policy that fails validation is treated as a
+failure of every blocking phase (closed unless the profile settings say
+``failure_mode: open``).
+
 Per module, the policy section's ``mode`` decides what a decision does:
 ``enforce`` applies it, ``audit`` only records it ("would have blocked"), ``off``
 skips the module. Every non-allow decision, enforced or not, goes to the audit
@@ -36,6 +46,16 @@ from hermes_guardrails import audit, policy as policy_mod
 from hermes_guardrails.state import SessionState, SessionStore
 
 logger = logging.getLogger("motta_guardrails.engine")
+
+BLOCKING_PHASES = {"input": "block", "tool_pre": "block", "tool_result": "replace", "output": "replace"}
+DEFAULT_FAILURE_MESSAGE = (
+    "I can't process this right now because a safety check is temporarily unavailable. "
+    "Please try again in a moment."
+)
+DEFAULT_TOOL_RESULT_WITHHELD = (
+    "[guardrails] Tool output withheld: the safety check for tool results is unavailable. "
+    "Tell the user the information could not be verified."
+)
 
 PHASES = ("input", "llm_request", "tool_request", "tool_pre", "tool_result", "output", "usage")
 MODES = ("off", "audit", "enforce")
@@ -122,6 +142,7 @@ class ModuleSpec:
     priority: int = 100
     section: str = ""
     default_mode: str = "enforce"
+    default_failure_mode: str = "open"
     description: str = ""
 
     @classmethod
@@ -132,6 +153,7 @@ class ModuleSpec:
             priority=int(decl.get("priority", 100)),
             section=decl.get("section") or "",
             default_mode=decl.get("default_mode", "enforce"),
+            default_failure_mode=decl.get("default_failure_mode", "open"),
             description=decl.get("description", ""),
         )
 
@@ -178,8 +200,53 @@ class Engine:
 
     # -- running phases -------------------------------------------------------------------------
 
+    def failure_mode_of(self, spec: ModuleSpec | None, policy: dict) -> str:
+        if spec is not None:
+            override = (policy.get("modules") or {}).get(spec.name)
+            if isinstance(override, dict) and override.get("failure_mode") in ("open", "closed"):
+                return override["failure_mode"]
+            section = policy.get(spec.section) if spec.section else None
+            if isinstance(section, dict) and section.get("failure_mode") in ("open", "closed"):
+                return section["failure_mode"]
+        if policy.get("failure_mode") in ("open", "closed"):
+            return policy["failure_mode"]
+        return spec.default_failure_mode if spec is not None else "closed"
+
+    def _failure_message(self, event: Event) -> str:
+        return str(event.policy.get("failure_message") or DEFAULT_FAILURE_MESSAGE)
+
+    def _fail(self, event: Event, outcome: Outcome, module: str, rule: str, failure_mode: str, mode: str,
+              **detail) -> bool:
+        """Apply a failure according to ``failure_mode``; returns True when the phase must stop."""
+        effect = BLOCKING_PHASES.get(event.phase) if failure_mode == "closed" else None
+        handled = "blocked" if effect else "bypassed"
+        decision = Decision("error", rule, None, {**detail, "failure_mode": failure_mode, "handled": handled})
+        decision.module = module
+        outcome.decisions.append(decision)
+        self.record(event, decision, mode=mode, enforced=bool(effect))
+        if effect == "block":
+            outcome.blocked = Decision.block(rule, self._failure_message(event))
+            outcome.blocked.module = module
+            if event.phase == "input":
+                event.state.blocked_turns.add(event.turn_id or "_")
+            return True
+        if effect == "replace":
+            text = DEFAULT_TOOL_RESULT_WITHHELD if event.phase == "tool_result" else self._failure_message(event)
+            event.text = text
+            outcome.text = text
+        return False
+
     def run(self, event: Event) -> Outcome:
         outcome = Outcome()
+        if self.policies.error and event.phase in BLOCKING_PHASES and not event.extra.get("evaluation"):
+            mode = self.failure_mode_of(None, self.policies.fallback_settings())
+            self._warn_once("policy", f"policy is invalid, failing {mode}: {self.policies.error}")
+            with self._health_lock:
+                self.health.setdefault("_policy", {"errors": 0})["errors"] += 1
+            if self._fail(event, outcome, "policy", "policy_invalid", mode, "enforce"):
+                return outcome
+            if mode == "closed":
+                return outcome
         for spec in self.modules:
             handler = spec.phases.get(event.phase)
             if handler is None:
@@ -190,13 +257,22 @@ class Engine:
             try:
                 decision = handler(event, event.section(spec.section))
             except Exception as exc:  # recorded, never silent
-                self._record_error(spec, event, exc, mode)
+                self._record_error(spec, event, exc)
+                failure_mode = self.failure_mode_of(spec, event.policy)
+                if self._fail(event, outcome, spec.name, "module_exception", failure_mode, mode,
+                              error_type=type(exc).__name__):
+                    return outcome
                 continue
             self._mark_ok(spec)
             if decision is None or decision.action == ALLOW:
                 continue
             decision.module = spec.name
             enforced = mode == "enforce" and decision.action in (BLOCK, REPLACE, REWRITE)
+            if not decision.quiet:
+                with self._health_lock:
+                    h = self.health.setdefault(spec.name, {"errors": 0, "ok": 0})
+                    key = "enforced" if enforced else "recorded"
+                    h[key] = int(h.get(key) or 0) + 1
             outcome.decisions.append(decision)
             if not decision.quiet:
                 self.record(event, decision, mode=mode, enforced=enforced)
@@ -249,20 +325,31 @@ class Engine:
                 logger.debug("motta-guardrails: sink failed", exc_info=True)
         return record
 
-    def _record_error(self, spec: ModuleSpec, event: Event, exc: Exception, mode: str) -> None:
-        logger.exception("motta-guardrails: module %s failed in phase %s", spec.name, event.phase)
+    def _record_error(self, spec: ModuleSpec, event: Event, exc: Exception) -> None:
         with self._health_lock:
-            h = self.health.setdefault(spec.name, {"errors": 0})
+            h = self.health.setdefault(spec.name, {"errors": 0, "ok": 0})
             h["errors"] += 1
             h["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
             h["last_error_phase"] = event.phase
-        decision = Decision("error", "module_exception", None, {"error_type": type(exc).__name__})
-        decision.module = spec.name
-        self.record(event, decision, mode=mode, enforced=False)
+            first = h["errors"] == 1
+        if first:
+            logger.exception("motta-guardrails: module %s failed in phase %s", spec.name, event.phase)
+        else:  # warn once, then keep it quiet: every failure is still in the audit trail and health
+            logger.debug("motta-guardrails: module %s failed again in phase %s", spec.name, event.phase,
+                         exc_info=True)
+
+    def _warn_once(self, key: str, message: str) -> None:
+        with self._health_lock:
+            seen = self.health.setdefault("_warned", {"errors": 0})
+            if seen.get(key) == message:
+                return
+            seen[key] = message
+        logger.warning("motta-guardrails: %s", message)
 
     def _mark_ok(self, spec: ModuleSpec) -> None:
         with self._health_lock:
-            self.health.setdefault(spec.name, {"errors": 0})["ok"] = True
+            h = self.health.setdefault(spec.name, {"errors": 0, "ok": 0})
+            h["ok"] = int(h.get("ok") or 0) + 1
 
     # -- helpers for modules --------------------------------------------------------------------
 

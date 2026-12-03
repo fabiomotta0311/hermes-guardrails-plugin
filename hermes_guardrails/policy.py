@@ -54,7 +54,8 @@ from hermes_guardrails import paths
 logger = logging.getLogger("motta_guardrails.policy")
 
 LAYER_KEYS = ("platforms", "channels", "audiences", "contexts")
-RESERVED_KEYS = frozenset({"policy_version", "preset", "modules", "_meta", "project", *LAYER_KEYS})
+RESERVED_KEYS = frozenset({"policy_version", "preset", "modules", "_meta", "project", "failure_mode",
+                           "failure_message", *LAYER_KEYS})
 
 PRESETS: dict[str, dict] = {
     "strict": {
@@ -105,6 +106,12 @@ def validate(data: Any, source: str = "<policy>") -> dict:
         elif key == "modules":
             if value is not None and not isinstance(value, dict):
                 raise PolicyError(f"{source}: 'modules' must map module names to settings")
+        elif key == "failure_mode":
+            if value not in (None, "open", "closed"):
+                raise PolicyError(f"{source}: failure_mode must be 'open' or 'closed'")
+        elif key == "failure_message":
+            if value is not None and not isinstance(value, str):
+                raise PolicyError(f"{source}: failure_message must be text")
         elif key == "preset":
             if value is not None and value not in PRESETS:
                 raise PolicyError(f"{source}: unknown preset '{value}' (use one of {', '.join(PRESETS)})")
@@ -290,6 +297,13 @@ class PolicyStore:
             self.source = str(path) if mtime is not None else None
             self._cache_key, self._cached = key, combined
             return combined
+
+    def fallback_settings(self) -> dict:
+        """What is known about failure handling when the policy itself could not be read."""
+        settings = self._settings()
+        inline = settings.get("policy") if isinstance(settings.get("policy"), dict) else {}
+        mode = inline.get("failure_mode") or settings.get("failure_mode")
+        return {"failure_mode": mode} if mode in ("open", "closed") else {}
 
     def file_data(self) -> dict:
         """The policy file's own content (no preset expansion, no settings), for editing."""

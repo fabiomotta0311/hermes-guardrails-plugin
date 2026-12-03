@@ -465,3 +465,20 @@ def test_policy_edits_apply_without_restart(hermes):
     path = run.write_policy({"scope": {"forbidden_topics": ["crypto"], "canonical_fallback": CANONICAL}})
     os.utime(path, (time.time() + 2, time.time() + 2))
     assert run.ask("crypto?", agent=agent)["final_response"] == CANONICAL
+
+
+# -- Failure modes (#22) -------------------------------------------------------------------------
+
+
+def test_broken_policy_fails_closed_in_the_real_loop(hermes, side_effect_file):
+    fake = hermes.fake
+    run = hermes([fake.ToolCall("terminal", {"command": f"echo ran > {side_effect_file}"}), _text(fake, "done")])
+    (run.home / "guardrails").mkdir(parents=True, exist_ok=True)
+    (run.home / "guardrails" / "policy.yaml").write_text("scope: [this is not a mapping]\n")
+
+    result = run.ask("do the thing")
+
+    assert run.main_requests() == []
+    assert "safety check" in result["final_response"]
+    assert not side_effect_file.exists()
+    assert any(e.get("rule") == "policy_invalid" for e in run.audit_events())

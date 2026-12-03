@@ -50,6 +50,7 @@ MODULE = {
     "name": NAME,
     "section": "response",
     "priority": 60,
+    "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Validates the final answer before it reaches the user",
     "phases": {"output": check_output},

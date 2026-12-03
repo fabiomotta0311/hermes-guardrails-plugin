@@ -94,7 +94,8 @@ def decision_attributes(record: dict) -> dict:
 
 
 def _decision_sink(record: dict) -> None:
-    emit_event("guardrails.decision", decision_attributes(record))
+    name = "guardrails.module.error" if record.get("action") == "error" else "guardrails.decision"
+    emit_event(name, decision_attributes(record))
 
 
 def attach(engine) -> None:

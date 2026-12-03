@@ -111,6 +111,7 @@ MODULE = {
     "name": NAME,
     "section": "judge",
     "priority": 80,
+    "default_failure_mode": "open",
     "default_mode": "audit",
     "description": "Scores the final answer against a rubric with a judge model",
     "phases": {"output": check_output},

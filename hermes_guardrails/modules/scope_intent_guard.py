@@ -66,6 +66,7 @@ MODULE = {
     "name": NAME,
     "section": "scope",
     "priority": 30,
+    "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Blocks out-of-scope messages before any LLM call",
     "phases": {"input": check_input},
