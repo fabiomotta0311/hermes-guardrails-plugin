@@ -15,6 +15,9 @@ Policy (section ``tools``)::
           deny_args: ["curl .*\\|\\s*sh", "sudo "]
         - tool: send_message
           allow_args: ["@mycompany\\.com"]         # every call must match one of these
+      require_approval:                            # ask a person through Hermes's approval gate
+        names: ["send_message", "cron*"]
+        arg_patterns: ["git push", "DROP\\s+"]
       blocked_message: "That action is not allowed in this deployment."
 """
 
@@ -75,7 +78,23 @@ def evaluate(tool: str, args: dict, cfg: dict) -> Decision | None:
         if allow_args and tx.first_match(tx.compile_patterns(allow_args), blob, decode=False) is None:
             return _deny(cfg, tool, "arguments outside the tool rule's allow_args", "tool_rule_not_allowed",
                          rule_index=index)
-    return None
+    return _approval(tool, blob, cfg)
+
+
+def _approval(tool: str, blob: str, cfg: dict) -> Decision | None:
+    """``require_approval``: send the call to Hermes's human approval gate instead of deciding alone."""
+    spec = cfg.get("require_approval")
+    if not spec:
+        return None
+    names = spec if isinstance(spec, list) else spec.get("names") or []
+    patterns = [] if isinstance(spec, list) else spec.get("arg_patterns") or []
+    name_hit = _matches_name(tool, names)
+    arg_hit = tx.first_match(tx.compile_patterns(patterns), blob, decode=False)
+    if not name_hit and not arg_hit:
+        return None
+    why = f"tool matches {name_hit}" if name_hit else "arguments match a pattern that needs review"
+    return Decision.approve("tool_requires_approval", f"Guardrails policy asks a person to approve '{tool}' ({why}).",
+                            pattern=(name_hit or arg_hit[0])[:80])
 
 
 def check_tool(event, cfg) -> Decision | None:

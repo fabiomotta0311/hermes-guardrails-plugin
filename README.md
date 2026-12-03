@@ -122,6 +122,7 @@ Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (8
 | **Injection Guard** | Defense against direct and indirect prompt injection |
 | **Prompt Leak Guard** | Blocks attempts to exfiltrate the system prompt |
 | **Tool Call Guard** | Validates and blocks out-of-policy tool calls |
+| **Taint Guard** | After the agent reads untrusted content, risky actions go to a person through Hermes's approval gate; injected content blocks sending tools |
 | **Response Guard** | Validates the final response before it propagates downstream |
 | **LLM-as-Judge** | Configurable quality/compliance evaluation, with reason and threshold |
 | **Cost Circuit Breaker** | Spend ceiling per session/project/day, with automatic blocking |

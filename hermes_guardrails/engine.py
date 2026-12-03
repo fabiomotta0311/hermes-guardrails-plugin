@@ -60,7 +60,7 @@ DEFAULT_TOOL_RESULT_WITHHELD = (
 PHASES = ("input", "llm_request", "tool_request", "tool_pre", "tool_result", "output", "usage")
 MODES = ("off", "audit", "enforce")
 
-ALLOW, BLOCK, REPLACE, FLAG, REWRITE = "allow", "block", "replace", "flag", "rewrite"
+ALLOW, BLOCK, REPLACE, FLAG, REWRITE, APPROVE = "allow", "block", "replace", "flag", "rewrite", "approve"
 
 
 @dataclass
@@ -88,6 +88,11 @@ class Decision:
     @classmethod
     def flag(cls, rule: str, **detail) -> "Decision":
         return cls(FLAG, rule, None, detail)
+
+    @classmethod
+    def approve(cls, rule: str, message: str, **detail) -> "Decision":
+        """Ask a person (Hermes's own approval gate) before the tool runs."""
+        return cls(APPROVE, rule, message, detail)
 
     @classmethod
     def rewrite(cls, rule: str, payload: Any, *, quiet: bool = False, **detail) -> "Decision":
@@ -126,6 +131,7 @@ class Event:
 @dataclass
 class Outcome:
     blocked: Decision | None = None
+    approval: Decision | None = None  # tool_pre: ask a person first (a later block still wins)
     text: str | None = None  # final text after replacements (None = unchanged)
     request: dict | None = None  # rewritten provider request (None = unchanged)
     decisions: list = field(default_factory=list)
@@ -281,7 +287,7 @@ class Engine:
             if decision is None or decision.action == ALLOW:
                 continue
             decision.module = spec.name
-            enforced = mode == "enforce" and decision.action in (BLOCK, REPLACE, REWRITE)
+            enforced = mode == "enforce" and decision.action in (BLOCK, REPLACE, REWRITE, APPROVE)
             if not decision.quiet:
                 with self._health_lock:
                     h = self.health.setdefault(spec.name, {"errors": 0, "ok": 0})
@@ -291,6 +297,9 @@ class Engine:
             if not decision.quiet:
                 self.record(event, decision, mode=mode, enforced=enforced)
             if not enforced:
+                continue
+            if decision.action == APPROVE and outcome.approval is None:
+                outcome.approval = decision
                 continue
             if decision.action == BLOCK:
                 outcome.blocked = decision

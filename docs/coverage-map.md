@@ -73,6 +73,7 @@ LLM0x numbering.
 | **Injection Guard** | Input / Retrieval | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack, ASI06 Memory & Context Poisoning (partial: untrusted tool content) | `pre_llm_call` block (direct), `transform_tool_result` replace (indirect) |
 | **Prompt Leak Guard** | Input / Output | LLM07 System Prompt Leakage (2023/2024) | n/a | `pre_llm_call` block, `transform_llm_output` replace |
 | **Tool Call Guard** | Execution | LLM06 Excessive Agency (2023/2024) | ASI02 Tool Misuse & Exploitation, ASI05 Unexpected Code Execution (partial: argument rules) | `pre_tool_call` block |
+| **Taint Guard** | Execution | LLM01 Prompt Injection / LLM06 Excessive Agency (2023/2024) | ASI01 Agent Goal Hijack, ASI02 Tool Misuse, ASI09 Human-Agent Trust Exploitation (a person approves) | `transform_tool_result` (taint), `pre_tool_call` approve/block |
 | **Response Guard** | Output | LLM05 Improper Output Handling (2023/2024)¹ | n/a | `transform_llm_output` replace (with `hold_stream`) |
 | **LLM-as-Judge** | Output | LLM09 (2023/2024: Overreliance) — later revision: Misinformation | ASI09 Human-Agent Trust Exploitation (partial) | `transform_llm_output` replace, judge via `ctx.llm` |
 | **Cost Circuit Breaker** | Execution | LLM10 Unbounded Consumption (2023/2024) | ASI08 Cascading Agent Failures | `post_api_request` / `post_auxiliary_call` (meter), `pre_llm_call` block, `llm_request` (`tool_choice: none`), `pre_tool_call` block |

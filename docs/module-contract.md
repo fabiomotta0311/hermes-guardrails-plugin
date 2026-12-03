@@ -40,7 +40,7 @@ A module is **active** when its section is present in the effective policy
 | `input` | `pre_llm_call` hook | the user message | `block` → Hermes answers with the message and **never calls the LLM** |
 | `llm_request` | `llm_request` middleware | — (`event.request`) | `rewrite` → the provider request Hermes sends |
 | `tool_request` | `tool_request` middleware | — (`event.request` = the tool arguments) | `rewrite` → the arguments the tool receives |
-| `tool_pre` | `pre_tool_call` hook | — (`event.tool_name`, `event.args`) | `block` → the tool **never executes**; the model gets the message as the tool result |
+| `tool_pre` | `pre_tool_call` hook | — (`event.tool_name`, `event.args`) | `block` → the tool **never executes**; `approve` → Hermes asks a person first (a block from another module still wins) |
 | `tool_result` | `transform_tool_result` hook | the tool result | `replace` → what the model reads |
 | `output` | `transform_llm_output` hook (once per turn, final answer; registered with `hold_stream`) | the final answer | `replace` → what the user sees and what is stored |
 | `usage` | `post_api_request` / `post_auxiliary_call` hooks | — (`event.usage`) | observe only |
@@ -65,6 +65,7 @@ Within a phase, modules run by ascending `priority` (ties by name):
 | 30 | scope_intent_guard | input |
 | 35 | scope_intent_guard_embedding | input |
 | 40 | tool_call_guard | tool_pre |
+| 45 | taint_guard | input, tool_result, tool_pre |
 | 60 | response_guard | output |
 | 70 | grounding_check | tool_result, output |
 | 80 | llm_judge | output |

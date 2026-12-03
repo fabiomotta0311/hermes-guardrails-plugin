@@ -79,7 +79,15 @@ pii:
   restore_tools: [terminal, read_file, write_file, patch, execute_code, memory]   # local tools get real values; others keep tokens
   types: [email, phone, cpf, cnpj, card, iban, ssn]
 
+taint:                              # after untrusted content: risky tools ask a person (Hermes approval gate)
+  scope: turn                       # or session
+  untrusted_tools: ["web_*", "browser_*", "mcp_*", "*email*"]
+  untrusted_platforms: [telegram]
+  egress_allow_domains: ["mystore.com"]
+  strict: false                     # true = block instead of asking
+
 tools:
+  require_approval: {names: ["cron*"], arg_patterns: ["git push"]}
   denied_names: ["terminal", "mcp_*"]
   denied_arg_patterns: ["rm\\s+-rf"]
   rules:
