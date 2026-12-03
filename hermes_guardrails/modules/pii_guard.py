@@ -4,15 +4,23 @@ Detects personal data (e-mail, phone, Brazilian CPF/CNPJ with check digits,
 payment cards with a Luhn check, IBAN, US SSN) in user messages and records what
 kinds were seen. With ``mode: enforce`` the outgoing provider request is
 tokenised (``[EMAIL_1]``, ``[CPF_1]`` ...) so the model provider never receives
-the values, and the tokens are restored in the answer the user sees and in tool
-arguments, so tools still act on the real data.
+the values, and the tokens are restored in the answer the user sees and in the
+arguments of local tools (``restore_tools``); web, browser, MCP, messaging and other
+tools keep the tokens, so a personal value never leaves through a tool the operator
+did not choose.
+
+Limitation: Hermes's auxiliary calls (title generation, context compression) have
+no request middleware yet, so they cannot be tokenised; see
+``docs/upstream-hook-request.md``.
 
 Policy (section ``pii``)::
 
     pii:
       mode: audit            # audit (default): count only | enforce: tokenise in transit
       types: [email, phone, cpf, cnpj, card, iban, ssn]   # default: all
-      restore_in_output: true
+      restore_in_output: true       # per channel via platforms.<name>.pii.restore_in_output
+      restore_tools: [terminal, read_file, write_file, ...]   # local tools that get real values (default list)
+      include_system_prompt: false  # also tokenise the system prompt (breaks provider cache when it changes)
       defer_to: ["privacy-shield", "privacy-gateway"]     # skip when one of these plugins is enabled
 
 The token map lives only in process memory for the session; nothing about the
@@ -306,19 +314,37 @@ def _restore_any(value, tmap):
 def tokenize_llm_request(event, cfg) -> Decision | None:
     if deferred(event, cfg) or not event.request:
         return None
-    new_request, found = tokenize_request(event.request, token_map(event.state), cfg.get("types"))
+    new_request, found = tokenize_request(event.request, token_map(event.state), cfg.get("types"),
+                                          include_system=bool(cfg.get("include_system_prompt", False)))
     if not found:
         return None
     return Decision.rewrite("pii_tokenized_in_transit", new_request, quiet=True, count=found)
 
 
+# Tools that act locally on this machine: they get the real values behind PII tokens. Anything
+# else (web, browser, MCP, messaging, other plugins' tools, sub-agents) keeps the tokens, so a
+# personal value never leaves through a tool the operator did not choose.
+DEFAULT_RESTORE_TOOLS = ["terminal", "read_file", "write_file", "patch", "search_files", "execute_code",
+                         "memory", "clarify", "todo", "process", "process_manage"]
+
+
+def restore_tools(cfg: dict) -> list[str]:
+    value = cfg.get("restore_tools")
+    return list(DEFAULT_RESTORE_TOOLS if value is None else value)
+
+
 def restore_tool_args(event, cfg) -> Decision | None:
+    import fnmatch
+
     tmap = token_map(event.state)
     if deferred(event, cfg) or not tmap.by_token or not event.request:
         return None
     restored = _restore_any(event.request, tmap)
     if restored == event.request:
         return None
+    if not any(fnmatch.fnmatchcase(event.tool_name or "", p) for p in restore_tools(cfg)):
+        kinds = sorted({m.group(1).lower() for m in TOKEN_RE.finditer(str(event.request))})
+        return Decision.flag("pii_kept_tokenised_for_tool", tool=event.tool_name, types=kinds)
     return Decision.rewrite("pii_restored_in_tool_args", restored, quiet=True)
 
 

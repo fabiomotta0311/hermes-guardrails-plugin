@@ -76,6 +76,7 @@ secrets:                            # credentials: blocked in tool calls, masked
 
 pii:
   mode: enforce                     # tokenise personal data before it reaches the provider
+  restore_tools: [terminal, read_file, write_file, patch, execute_code, memory]   # local tools get real values; others keep tokens
   types: [email, phone, cpf, cnpj, card, iban, ssn]
 
 tools:
