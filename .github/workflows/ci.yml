@@ -46,13 +46,12 @@ jobs:
       - name: Install plugin dependencies and pytest
         run: uv pip install --python hermes-agent/.venv/bin/python pytest "pyyaml>=6.0,<7"
 
-      # Same checks as the catalog gate. Dependencies are installed above, so --install-deps (which
-      # bootstraps a separate isolated Hermes runtime from scratch) is not needed here.
-      - name: hermes plugins validate (catalog admission gate)
-        timeout-minutes: 10
-        run: |
-          export HERMES_HOME="$(mktemp -d)"
-          hermes-agent/.venv/bin/hermes plugins validate .
+      # The catalog gate's checks (manifest, capability probe, declared hooks, security scan,
+      # core-override rules) via Hermes's own validator, without the `hermes` launcher
+      # bootstrapping its isolated package-manager runtime from a cold cache.
+      - name: Catalog admission checks (hermes plugins validate)
+        timeout-minutes: 5
+        run: hermes-agent/.venv/bin/python .github/scripts/validate_plugin.py
 
       - name: Tests
         run: hermes-agent/.venv/bin/python -m pytest -q -p no:cacheprovider
