@@ -60,7 +60,8 @@ DEFAULT_TOOL_RESULT_WITHHELD = (
 PHASES = ("input", "llm_request", "tool_request", "tool_pre", "tool_result", "output", "usage")
 MODES = ("off", "audit", "enforce")
 
-ALLOW, BLOCK, REPLACE, FLAG, REWRITE, APPROVE = "allow", "block", "replace", "flag", "rewrite", "approve"
+ALLOW, BLOCK, REPLACE, FLAG, REWRITE, APPROVE, NOTE = (
+    "allow", "block", "replace", "flag", "rewrite", "approve", "note")
 
 
 @dataclass
@@ -88,6 +89,11 @@ class Decision:
     @classmethod
     def flag(cls, rule: str, **detail) -> "Decision":
         return cls(FLAG, rule, None, detail)
+
+    @classmethod
+    def note(cls, rule: str, message: str, **detail) -> "Decision":
+        """input phase: add ``message`` to the agent's context for this turn (pre_llm_call context)."""
+        return cls(NOTE, rule, message, detail)
 
     @classmethod
     def approve(cls, rule: str, message: str, **detail) -> "Decision":
@@ -132,6 +138,7 @@ class Event:
 class Outcome:
     blocked: Decision | None = None
     approval: Decision | None = None  # tool_pre: ask a person first (a later block still wins)
+    notes: list = field(default_factory=list)  # input: context added for the agent this turn
     text: str | None = None  # final text after replacements (None = unchanged)
     request: dict | None = None  # rewritten provider request (None = unchanged)
     decisions: list = field(default_factory=list)
@@ -287,7 +294,7 @@ class Engine:
             if decision is None or decision.action == ALLOW:
                 continue
             decision.module = spec.name
-            enforced = mode == "enforce" and decision.action in (BLOCK, REPLACE, REWRITE, APPROVE)
+            enforced = mode == "enforce" and decision.action in (BLOCK, REPLACE, REWRITE, APPROVE, NOTE)
             if not decision.quiet:
                 with self._health_lock:
                     h = self.health.setdefault(spec.name, {"errors": 0, "ok": 0})
@@ -297,6 +304,9 @@ class Engine:
             if not decision.quiet:
                 self.record(event, decision, mode=mode, enforced=enforced)
             if not enforced:
+                continue
+            if decision.action == NOTE and decision.message:
+                outcome.notes.append(decision.message)
                 continue
             if decision.action == APPROVE and outcome.approval is None:
                 outcome.approval = decision
