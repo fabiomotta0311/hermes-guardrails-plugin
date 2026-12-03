@@ -87,6 +87,7 @@ MODULE = {
     "name": NAME,
     "section": "grounding",
     "priority": 70,
+    "default_failure_mode": "open",
     "default_mode": "audit",
     "description": "Checks that the answer is supported by what the turn's tools retrieved",
     "phases": {"tool_result": collect_context, "output": check_output},

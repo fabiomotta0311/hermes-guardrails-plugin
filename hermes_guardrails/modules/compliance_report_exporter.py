@@ -48,6 +48,8 @@ LABELS = {
         "policies": "Policy versions in force", "version": "Version", "hash": "Fingerprint",
         "coverage": "Framework coverage", "rail": "NeMo Guardrails rail", "owasp": "OWASP LLM Top 10",
         "none": "No guardrail events in this period.",
+        "availability": "Safeguard availability", "blocked_safe": "Failed safe (blocked)",
+        "bypassed": "Let through (fail-open)", "all_up": "All safeguards ran without errors in this period.",
         "note": "Counts come from the plugin's append-only audit trail. Entries contain decisions and "
                 "metadata only, not conversation content.",
     },
@@ -60,12 +62,15 @@ LABELS = {
         "policies": "Versões de política em vigor", "version": "Versão", "hash": "Impressão digital",
         "coverage": "Cobertura de frameworks", "rail": "Trilho NeMo Guardrails", "owasp": "OWASP LLM Top 10",
         "none": "Nenhum evento de guardrail no período.",
+        "availability": "Disponibilidade das salvaguardas", "blocked_safe": "Falha segura (bloqueado)",
+        "bypassed": "Deixado passar (fail-open)", "all_up": "Todas as salvaguardas rodaram sem erros no período.",
         "note": "As contagens vêm da trilha de auditoria append-only do plugin. As entradas contêm decisões e "
                 "metadados, não o conteúdo das conversas.",
     },
 }
 
 FRIENDLY = {
+    "policy": "Policy file",
     "scope_intent_guard": "Scope & Intent Guard", "scope_intent_guard_embedding": "Scope & Intent Guard (semantic)",
     "prompt_leak_guard": "Prompt Leak Guard", "injection_guard": "Injection Guard", "pii_guard": "PII Guard",
     "tool_call_guard": "Tool Call Guard", "cost_circuit_breaker": "Cost Circuit Breaker",
@@ -102,6 +107,15 @@ def build(days: int | None = 30, start: datetime | None = None, end: datetime | 
     for e in entries:
         key = (e.get("policy_version") or "-", e.get("policy_hash") or "-")
         policies[key]["count"] += 1
+    availability: dict[str, dict] = {}
+    for e in errors:
+        row = availability.setdefault(e.get("module", ""), {"module": e.get("module", ""), "errors": 0, "blocked": 0,
+                                                            "bypassed": 0, "first": e.get("ts"), "last": e.get("ts")})
+        row["errors"] += 1
+        handled = (e.get("detail") or {}).get("handled", "bypassed")
+        row["blocked" if handled == "blocked" else "bypassed"] += 1
+        row["first"] = min(row["first"], e.get("ts") or row["first"])
+        row["last"] = max(row["last"], e.get("ts") or row["last"])
     modules_seen = sorted({e.get("module") for e in entries if e.get("module")} | set(COVERAGE))
     return {
         "profile": _profile_name(),
@@ -114,6 +128,7 @@ def build(days: int | None = 30, start: datetime | None = None, end: datetime | 
         "platforms": dict(platforms.most_common()),
         "policies": [{"version": v, "hash": h, "events": d["count"]} for (v, h), d in policies.items()],
         "errors_by_module": dict(Counter(e.get("module") for e in errors)),
+        "availability": sorted(availability.values(), key=lambda r: -r["errors"]),
         "coverage": [{"module": m, "rail": COVERAGE[m][0], "owasp": COVERAGE[m][1]} for m in modules_seen
                      if m in COVERAGE],
     }
@@ -145,6 +160,14 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     if report["platforms"]:
         lines += ["", f"## {L['by_platform']}", "", f"| {L['channel']} | {L['count']} |", "|---|---|"]
         lines += [f"| {p} | {n} |" for p, n in report["platforms"].items()]
+    lines += ["", f"## {L['availability']}", ""]
+    if report["availability"]:
+        lines += [f"| {L['safeguard']} | {L['errors']} | {L['blocked_safe']} | {L['bypassed']} | {L['first']} | {L['last']} |",
+                  "|---|---|---|---|---|---|"]
+        lines += [f"| {FRIENDLY.get(a['module'], a['module'])} | {a['errors']} | {a['blocked']} | {a['bypassed']} | "
+                  f"{_day(a['first'])} | {_day(a['last'])} |" for a in report["availability"]]
+    else:
+        lines.append(L["all_up"])
     lines += ["", f"## {L['policies']}", "", f"| {L['version']} | {L['hash']} | {L['count']} |", "|---|---|---|"]
     lines += [f"| {p['version']} | `{p['hash']}` | {p['events']} |" for p in report["policies"]] or []
     lines += ["", f"## {L['coverage']}", "", f"| {L['safeguard']} | {L['rail']} | {L['owasp']} |", "|---|---|---|"]
@@ -181,6 +204,14 @@ def render_html(report: dict, lang: str = "en") -> str:
     if report["platforms"]:
         sections += [f"<h2>{e(L['by_platform'])}</h2>",
                      table([L["channel"], L["count"]], [[e(p), str(n)] for p, n in report["platforms"].items()])]
+    sections.append(f"<h2>{e(L['availability'])}</h2>")
+    if report["availability"]:
+        sections.append(table([L["safeguard"], L["errors"], L["blocked_safe"], L["bypassed"], L["first"], L["last"]],
+                              [[e(FRIENDLY.get(a["module"], a["module"])), str(a["errors"]), str(a["blocked"]),
+                                str(a["bypassed"]), e(_day(a["first"])), e(_day(a["last"]))]
+                               for a in report["availability"]]))
+    else:
+        sections.append(f"<p>{e(L['all_up'])}</p>")
     sections += [f"<h2>{e(L['policies'])}</h2>",
                  table([L["version"], L["hash"], L["count"]],
                        [[e(p["version"]), f"<code>{e(p['hash'])}</code>", str(p["events"])] for p in report["policies"]]),

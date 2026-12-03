@@ -100,6 +100,7 @@ MODULE = {
     "name": NAME,
     "section": "prompt_leak",
     "priority": 20,
+    "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Refuses system-prompt extraction attempts and scrubs leaks from answers",
     "phases": {"input": check_input, "output": check_output},

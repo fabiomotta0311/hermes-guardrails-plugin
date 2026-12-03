@@ -162,6 +162,7 @@ MODULE = {
     "name": NAME,
     "section": "injection",
     "priority": 25,
+    "default_failure_mode": "closed",
     "default_mode": "audit",
     "description": "Direct (user input) and indirect (tool output) prompt-injection defense",
     "phases": {"input": check_input, "tool_result": check_tool_result},

@@ -214,6 +214,7 @@ MODULE = {
     "name": NAME,
     "section": "cost",
     "priority": 10,
+    "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Spend ceilings per session and per day, with automatic blocking",
     "phases": {"usage": meter, "input": gate_input, "llm_request": wind_down, "tool_pre": gate_tool},

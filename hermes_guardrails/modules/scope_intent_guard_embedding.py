@@ -107,6 +107,7 @@ MODULE = {
     "name": NAME,
     "section": "scope",
     "priority": 35,
+    "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Semantic scope check (lexical similarity or LLM classifier)",
     "phases": {"input": check_input},
