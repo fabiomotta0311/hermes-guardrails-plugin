@@ -45,7 +45,7 @@ def _pre_llm_call(session_id="", turn_id="", task_id="", user_message="", conver
     return None
 
 
-def _pre_tool_call(tool_name="", args=None, session_id="", turn_id="", task_id="", **_):
+def _pre_tool_call(tool_name="", args=None, session_id="", turn_id="", task_id="", tool_call_id="", **_):
     engine = get_engine()
     event = engine.new_event(
         "tool_pre", session_id=session_id, turn_id=turn_id or "", task_id=task_id or "",
@@ -54,13 +54,22 @@ def _pre_tool_call(tool_name="", args=None, session_id="", turn_id="", task_id="
     outcome = engine.run(event)
     if outcome.blocked is not None:
         return {"action": "block", "message": outcome.blocked.message or "Blocked by guardrails policy."}
+    if outcome.approval is not None:
+        from hermes_guardrails.modules import taint_guard
+
+        taint_guard.approval_requested(event, outcome.approval, tool_call_id)
+        return {"action": "approve", "message": outcome.approval.message or "Guardrails policy asks for approval.",
+                "rule_key": f"motta-guardrails:{outcome.approval.module}:{outcome.approval.rule}"}
     return None
 
 
-def _transform_tool_result(tool_name="", args=None, result=None, session_id="", turn_id="", **_):
+def _transform_tool_result(tool_name="", args=None, result=None, session_id="", turn_id="", tool_call_id="", **_):
+    engine = get_engine()
+    from hermes_guardrails.modules import taint_guard
+
+    taint_guard.tool_ran(engine, session_id, tool_call_id, tool_name)
     if not isinstance(result, str):
         return None
-    engine = get_engine()
     event = engine.new_event(
         "tool_result", session_id=session_id, turn_id=turn_id or "", tool_name=tool_name or "",
         args=dict(args or {}) if isinstance(args, dict) else {}, text=result,
@@ -73,6 +82,9 @@ def _transform_llm_output(response_text="", session_id="", turn_id="", platform=
     if not isinstance(response_text, str) or not response_text:
         return None
     engine = get_engine()
+    from hermes_guardrails.modules import taint_guard
+
+    taint_guard.close_turn(engine, session_id, turn_id)
     state = engine.sessions.peek(session_id)
     if state is not None and (turn_id or "_") in state.blocked_turns:
         state.blocked_turns.discard(turn_id or "_")

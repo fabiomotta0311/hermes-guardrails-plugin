@@ -39,6 +39,10 @@ instead of a token stream.
 
 The Secret Guard masks credentials (API keys, tokens, private keys, passwords in assignments) in provider requests — system prompt and earlier tool-call arguments included — in tool results and in answers, and refuses tool calls that carry them. Masks are one-way unless you list a local tool in `secrets.restore_tools`. The audit trail stores the credential type, length and a 10-character SHA-256 fingerprint, never the value; the value-to-mask map lives in process memory only.
 
+## Human approval
+
+With `taint` or `tools.require_approval` in the policy, some tool calls are sent to **Hermes's own approval gate** instead of being decided by the plugin: after the session read untrusted content (web, browser, MCP, e-mail, public channels), for actions such as shell commands, file writes, messages, memory or cron changes, and URLs leaving the allowed domains. The plugin never approves anything; unattended runs follow your Hermes `approvals` settings. Requests, grants and denials are audited.
+
 ## Self-protection
 
 While enabled, the plugin refuses agent tool calls that would write, move or delete its policy, its data under `plugin-data/motta-guardrails/`, its own installed files, or Hermes's `config.yaml` / `.env`, and shell commands that disable or reconfigure it. Reading them stays allowed. Every change of the effective policy (from any source) is recorded in the audit trail as `policy_changed` with the old and new hash.

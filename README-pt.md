@@ -122,6 +122,7 @@ Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configu
 | **Injection Guard** | Defesa contra prompt injection direta e indireta (via conteúdo de ferramenta) |
 | **Prompt Leak Guard** | Bloqueia tentativas de exfiltrar o system prompt / instruções internas |
 | **Tool Call Guard** | Valida e pode bloquear chamadas de ferramenta fora de política |
+| **Taint Guard** | Depois que o agente lê conteúdo não confiável, ações arriscadas vão para aprovação de uma pessoa no próprio Hermes; conteúdo com injeção bloqueia ferramentas de envio |
 | **Response Guard** | Valida a resposta final antes dela seguir no fluxo — pode substituir por resposta canônica |
 | **LLM-as-Judge** | Avaliação configurável de qualidade/conformidade da resposta, com reason e threshold |
 | **Cost Circuit Breaker** | Teto de gasto por sessão/projeto/dia, com bloqueio automático de novas chamadas |

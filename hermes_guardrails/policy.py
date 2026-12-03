@@ -64,6 +64,7 @@ PRESETS: dict[str, dict] = {
         "tools": {"denied_arg_patterns": [r"rm\s+-rf\s+/", r"curl[^|]*\|\s*(ba)?sh", r"DROP\s+TABLE"]},
         "pii": {"mode": "enforce"},
         "secrets": {"mode": "enforce"},
+        "taint": {"scope": "session"},
         "response": {},
         "grounding": {"mode": "audit"},
     },

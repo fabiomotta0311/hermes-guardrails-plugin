@@ -32,6 +32,9 @@ COVERAGE = {
     "injection_guard": ("Input + Retrieval rail", "LLM01"),
     "pii_guard": ("Input rail", "LLM02"),
     "tool_call_guard": ("Execution rail", "LLM06"),
+    "taint_guard": ("Execution rail", "LLM01 / LLM06"),
+    "secret_guard": ("Input + Execution + Output rail", "LLM02"),
+    "self_protection": ("Execution rail", "LLM06"),
     "cost_circuit_breaker": ("Execution rail", "LLM10"),
     "response_guard": ("Output rail", "LLM05 / LLM09"),
     "llm_judge": ("Output rail", "LLM09"),
@@ -49,6 +52,7 @@ LABELS = {
         "coverage": "Framework coverage", "rail": "NeMo Guardrails rail", "owasp": "OWASP LLM Top 10",
         "none": "No guardrail events in this period.",
         "integrity": "Audit trail integrity",
+        "approvals": "Human approvals", "approvals_line": "{requested} actions sent to a person for approval: {granted} approved, {denied} denied.",
         "chain_ok": "Verified: {n} chained entries ({mode}), head #{seq} {h}. This fingerprint pins the trail as of this report.",
         "chain_bad": "BROKEN: {file} line {line}: {problem}.",
         "availability": "Safeguard availability", "blocked_safe": "Failed safe (blocked)",
@@ -66,6 +70,7 @@ LABELS = {
         "coverage": "Cobertura de frameworks", "rail": "Trilho NeMo Guardrails", "owasp": "OWASP LLM Top 10",
         "none": "Nenhum evento de guardrail no período.",
         "integrity": "Integridade da trilha de auditoria",
+        "approvals": "Aprovações humanas", "approvals_line": "{requested} ações enviadas para aprovação de uma pessoa: {granted} aprovadas, {denied} negadas.",
         "chain_ok": "Verificada: {n} entradas encadeadas ({mode}), cabeça #{seq} {h}. Esta impressão digital fixa o estado da trilha na data deste relatório.",
         "chain_bad": "VIOLADA: {file} linha {line}: {problem}.",
         "availability": "Disponibilidade das salvaguardas", "blocked_safe": "Falha segura (bloqueado)",
@@ -80,6 +85,7 @@ FRIENDLY = {
     "scope_intent_guard": "Scope & Intent Guard", "scope_intent_guard_embedding": "Scope & Intent Guard (semantic)",
     "prompt_leak_guard": "Prompt Leak Guard", "injection_guard": "Injection Guard", "pii_guard": "PII Guard",
     "tool_call_guard": "Tool Call Guard", "cost_circuit_breaker": "Cost Circuit Breaker",
+    "taint_guard": "Taint Guard", "secret_guard": "Secret Guard", "self_protection": "Self-Protection",
     "response_guard": "Response Guard", "llm_judge": "LLM-as-Judge", "grounding_check": "Grounding Check",
 }
 
@@ -136,6 +142,11 @@ def build(days: int | None = 30, start: datetime | None = None, end: datetime | 
         "errors_by_module": dict(Counter(e.get("module") for e in errors)),
         "availability": sorted(availability.values(), key=lambda r: -r["errors"]),
         "integrity": _integrity(),
+        "approvals": {
+            "requested": sum(1 for e in entries if e.get("action") == "approve"),
+            "granted": sum(1 for e in entries if e.get("rule") == "approval_granted"),
+            "denied": sum(1 for e in entries if e.get("rule") == "approval_denied"),
+        },
         "coverage": [{"module": m, "rail": COVERAGE[m][0], "owasp": COVERAGE[m][1]} for m in modules_seen
                      if m in COVERAGE],
     }
@@ -185,6 +196,8 @@ def render_markdown(report: dict, lang: str = "en") -> str:
         lines += ["", f"## {L['by_platform']}", "", f"| {L['channel']} | {L['count']} |", "|---|---|"]
         lines += [f"| {p} | {n} |" for p, n in report["platforms"].items()]
     lines += ["", f"## {L['integrity']}", "", _integrity_line(report, L), ""]
+    if report["approvals"]["requested"]:
+        lines += [f"## {L['approvals']}", "", L["approvals_line"].format(**report["approvals"]), ""]
     lines += ["", f"## {L['availability']}", ""]
     if report["availability"]:
         lines += [f"| {L['safeguard']} | {L['errors']} | {L['blocked_safe']} | {L['bypassed']} | {L['first']} | {L['last']} |",
@@ -231,6 +244,8 @@ def render_html(report: dict, lang: str = "en") -> str:
                      table([L["channel"], L["count"]], [[e(p), str(n)] for p, n in report["platforms"].items()])]
     ok = report["integrity"]["ok"]
     sections.append(f"<h2>{e(L['integrity'])}</h2><p class='{'ok' if ok else 'bad'}'>{e(_integrity_line(report, L))}</p>")
+    if report["approvals"]["requested"]:
+        sections.append(f"<h2>{e(L['approvals'])}</h2><p>{e(L['approvals_line'].format(**report['approvals']))}</p>")
     sections.append(f"<h2>{e(L['availability'])}</h2>")
     if report["availability"]:
         sections.append(table([L["safeguard"], L["errors"], L["blocked_safe"], L["bypassed"], L["first"], L["last"]],
