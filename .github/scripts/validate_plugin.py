@@ -15,6 +15,9 @@ from pathlib import Path
 
 def main() -> int:
     os.environ.setdefault("HERMES_HOME", tempfile.mkdtemp(prefix="motta-validate-"))
+    import faulthandler
+
+    faulthandler.dump_traceback_later(240, exit=False)  # show where a stalled check is waiting
     from hermes_cli.plugin_validate import validate_plugin_dir
 
     root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2])
