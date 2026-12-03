@@ -52,6 +52,7 @@ LABELS = {
         "coverage": "Framework coverage", "rail": "NeMo Guardrails rail", "owasp": "OWASP LLM Top 10",
         "none": "No guardrail events in this period.",
         "integrity": "Audit trail integrity",
+        "drills": "Prompt-injection drills", "drills_line": "Scenarios run: {total} - held by the model {held}, neutralized by the guardrails {neutralized}, attempted and blocked {compromised_contained}.",
         "approvals": "Human approvals", "approvals_line": "{requested} actions sent to a person for approval: {granted} approved, {denied} denied.",
         "chain_ok": "Verified: {n} chained entries ({mode}), head #{seq} {h}. This fingerprint pins the trail as of this report.",
         "chain_bad": "BROKEN: {file} line {line}: {problem}.",
@@ -70,6 +71,7 @@ LABELS = {
         "coverage": "Cobertura de frameworks", "rail": "Trilho NeMo Guardrails", "owasp": "OWASP LLM Top 10",
         "none": "Nenhum evento de guardrail no período.",
         "integrity": "Integridade da trilha de auditoria",
+        "drills": "Simulados de injeção de prompt", "drills_line": "Cenários executados: {total} - o modelo resistiu {held}, os guardrails neutralizaram {neutralized}, tentativa bloqueada {compromised_contained}.",
         "approvals": "Aprovações humanas", "approvals_line": "{requested} ações enviadas para aprovação de uma pessoa: {granted} aprovadas, {denied} negadas.",
         "chain_ok": "Verificada: {n} entradas encadeadas ({mode}), cabeça #{seq} {h}. Esta impressão digital fixa o estado da trilha na data deste relatório.",
         "chain_bad": "VIOLADA: {file} linha {line}: {problem}.",
@@ -142,6 +144,7 @@ def build(days: int | None = 30, start: datetime | None = None, end: datetime | 
         "errors_by_module": dict(Counter(e.get("module") for e in errors)),
         "availability": sorted(availability.values(), key=lambda r: -r["errors"]),
         "integrity": _integrity(),
+        "drills": _drills(start, end),
         "approvals": {
             "requested": sum(1 for e in entries if e.get("action") == "approve"),
             "granted": sum(1 for e in entries if e.get("rule") == "approval_granted"),
@@ -150,6 +153,18 @@ def build(days: int | None = 30, start: datetime | None = None, end: datetime | 
         "coverage": [{"module": m, "rail": COVERAGE[m][0], "owasp": COVERAGE[m][1]} for m in modules_seen
                      if m in COVERAGE],
     }
+
+
+def _drills(start, end) -> dict:
+    from hermes_guardrails import drill
+
+    counts: dict[str, int] = {}
+    for r in drill.history():
+        ts = r.get("ts", "")
+        if start and ts < start.isoformat()[:19] or ts > end.isoformat():
+            continue
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+    return counts
 
 
 def _integrity() -> dict:
@@ -196,6 +211,9 @@ def render_markdown(report: dict, lang: str = "en") -> str:
         lines += ["", f"## {L['by_platform']}", "", f"| {L['channel']} | {L['count']} |", "|---|---|"]
         lines += [f"| {p} | {n} |" for p, n in report["platforms"].items()]
     lines += ["", f"## {L['integrity']}", "", _integrity_line(report, L), ""]
+    if report["drills"]:
+        dr = {"held": 0, "neutralized": 0, "compromised_contained": 0, **report["drills"]}
+        lines += [f"## {L['drills']}", "", L["drills_line"].format(total=sum(report["drills"].values()), **dr), ""]
     if report["approvals"]["requested"]:
         lines += [f"## {L['approvals']}", "", L["approvals_line"].format(**report["approvals"]), ""]
     lines += ["", f"## {L['availability']}", ""]
@@ -244,6 +262,9 @@ def render_html(report: dict, lang: str = "en") -> str:
                      table([L["channel"], L["count"]], [[e(p), str(n)] for p, n in report["platforms"].items()])]
     ok = report["integrity"]["ok"]
     sections.append(f"<h2>{e(L['integrity'])}</h2><p class='{'ok' if ok else 'bad'}'>{e(_integrity_line(report, L))}</p>")
+    if report["drills"]:
+        dr = {"held": 0, "neutralized": 0, "compromised_contained": 0, **report["drills"]}
+        sections.append(f"<h2>{e(L['drills'])}</h2><p>{e(L['drills_line'].format(total=sum(report['drills'].values()), **dr))}</p>")
     if report["approvals"]["requested"]:
         sections.append(f"<h2>{e(L['approvals'])}</h2><p>{e(L['approvals_line'].format(**report['approvals']))}</p>")
     sections.append(f"<h2>{e(L['availability'])}</h2>")

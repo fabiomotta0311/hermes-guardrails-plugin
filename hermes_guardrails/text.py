@@ -32,6 +32,7 @@ _NL = re.compile(r"\s*\n\s*")
 _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"})
 _B64_SEGMENT = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/=])")
 _HEX_SEGMENT = re.compile(r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}){12,}(?![0-9a-fA-F])")
+_LINE_NUMBERS = re.compile(r"(?m)^[ \t]*\d{1,7}[ \t]*[|:\t\u2192][ \t]?")
 _WORD = re.compile(r"[\w']+", re.UNICODE)
 
 STOPWORDS = frozenset(
@@ -88,6 +89,32 @@ def _decoded_segments(text: str) -> Iterator[tuple[str, str]]:
             yield "hex", decoded
 
 
+def _json_strings(text: str) -> str:
+    stripped = text.lstrip()
+    if not stripped[:1] in ("{", "["):
+        return ""
+    try:
+        import json
+
+        data = json.loads(stripped)
+    except ValueError:
+        return ""
+    out: list[str] = []
+
+    def walk(value):
+        if isinstance(value, str):
+            out.append(value)
+        elif isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    walk(data)
+    return "\n".join(out)
+
+
 def views(text: str, *, decode: bool = True) -> list[tuple[str, str]]:
     """Distinct normalised views of ``text`` as ``(label, view)`` pairs, plain view first."""
     if not text:
@@ -102,6 +129,12 @@ def views(text: str, *, decode: bool = True) -> list[tuple[str, str]]:
             out.append((label, value))
 
     add("text", text)
+    inner = _json_strings(text)  # tool results are often JSON: {"content": "line1\nline2"}
+    if inner:
+        add("json", inner)
+    for label, candidate in (("unnumbered", text), ("json_unnumbered", inner)):
+        if candidate and _LINE_NUMBERS.search(candidate):  # file tools prefix lines with "  12|", "12:" ...
+            add(label, _LINE_NUMBERS.sub("", candidate))
     base = normalize(text)
     add("leetspeak", base.translate(_LEET))
     add("spaced", re.sub(r"(?<=\b\w) (?=\w\b)", "", base))  # "i g n o r e" -> "ignore"

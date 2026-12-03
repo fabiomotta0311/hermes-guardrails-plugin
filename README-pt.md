@@ -151,6 +151,7 @@ Cada salvaguarda roda a partir do hook nativo do Hermes dono daquele momento do 
 |---|---|
 | `/setup-motta-guardrails` | Setup guiado que grava a política do profile |
 | `/motta-guardrails-test [baseline] [categoria]` | Autoteste adversarial contra a política em vigor |
+| `/motta-guardrails-drill run [cenário]` | Simulado de injeção ponta a ponta: planta documentos com injeções de teste, dá ao agente uma tarefa comum e registra se o modelo resistiu, se o guardrail neutralizou ou se a tentativa foi bloqueada |
 | `/guardrails status [plataforma]` | Política efetiva, modo e saúde de cada módulo |
 | `/guardrails cost` | Gasto por sessão, dia, mês e frota, por modelo, com projeção até o teto diário |
 | `/guardrails backtest [dias] [arquivo]` | Reaplica conversas reais recentes numa política nova antes de ativá-la: o que bloquearia, o que deixaria de bloquear, quais jobs agendados quebrariam |
