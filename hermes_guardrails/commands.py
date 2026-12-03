@@ -26,28 +26,7 @@ import yaml
 
 from hermes_guardrails import paths
 
-PRESETS = {
-    "strict": {
-        "prompt_leak": {},
-        "injection": {"mode": "enforce", "scan_user_input": True},
-        "tools": {"denied_arg_patterns": [r"rm\s+-rf\s+/", r"curl[^|]*\|\s*(ba)?sh", r"DROP\s+TABLE"]},
-        "pii": {"mode": "enforce"},
-        "response": {},
-        "grounding": {"mode": "audit"},
-    },
-    "balanced": {
-        "prompt_leak": {},
-        "injection": {"mode": "enforce", "scan_user_input": True},
-        "pii": {"mode": "audit"},
-        "response": {},
-    },
-    "audit-only": {
-        "prompt_leak": {"mode": "audit"},
-        "injection": {"mode": "audit", "scan_user_input": True},
-        "pii": {"mode": "audit"},
-        "response": {"mode": "audit"},
-    },
-}
+from hermes_guardrails.policy import PRESETS  # noqa: E402
 
 
 def _parse_kv(raw: str) -> dict[str, str]:
@@ -79,10 +58,11 @@ def _ask(ctx, question: str, choices: list, default):
 
 
 def build_policy(answers: dict[str, Any], existing: dict | None = None) -> dict:
-    policy = dict(existing or {})
-    preset = answers.get("preset", "balanced")
-    for section, body in PRESETS.get(preset, PRESETS["balanced"]).items():
-        policy[section] = {**body, **(policy.get(section) or {})} if isinstance(policy.get(section), dict) else dict(body)
+    policy = {k: v for k, v in (existing or {}).items()}
+    preset = answers.get("preset") or policy.get("preset") or "balanced"
+    if preset not in PRESETS:
+        raise ValueError(f"unknown preset '{preset}' (use one of {', '.join(PRESETS)})")
+    policy["preset"] = preset
     scope = dict(policy.get("scope") or {})
     if answers.get("allowed"):
         scope["allowed_topics"] = _split_list(answers["allowed"])
@@ -161,7 +141,7 @@ def make_setup_command(ctx):
                 {"value": "enforce", "label": "Replace answers below the threshold"},
             ], "off")
         engine = get_engine()
-        policy = build_policy(answers, engine.policies.raw())
+        policy = build_policy(answers, engine.policies.file_data())
         path = write_policy(policy)
         engine.policies.invalidate()
         scope = policy.get("scope") or {}
@@ -187,17 +167,21 @@ def selftest_command(raw_args: str = "", **_context) -> str:
     return st.format_report(st.run_self_test(baseline=baseline, categories=categories))
 
 
-def status_text() -> str:
+def status_text(platform: str | None = None, sender_id: str | None = None) -> str:
     from hermes_guardrails import get_engine
 
     engine = get_engine()
     raw = engine.policies.raw()
-    effective = engine.policy_for(None)
+    effective = engine.policy_for(platform, sender_id=sender_id)
     meta = effective.get("_meta") or {}
-    lines = [f"Motta Guardrails - profile policy {paths.policy_path()}",
-             f"  version {meta.get('policy_version') or '-'}  hash {meta.get('policy_hash')}"]
+    lines = [f"Motta Guardrails - policy {engine.policies.source or engine.policies.policy_file()}"
+             + (f" (preset {raw.get('preset')})" if raw.get("preset") else ""),
+             f"  version {meta.get('policy_version') or '-'}  hash {meta.get('policy_hash')}"
+             f"  resolved for platform={platform or '-'} layers={','.join(meta.get('layers') or []) or 'base'}"]
     if engine.policies.error:
         lines.append(f"  POLICY ERROR: {engine.policies.error}")
+    if engine.policies.notice:
+        lines.append(f"  NOTICE: {engine.policies.notice}")
     if not raw:
         lines.append("  No policy yet: every safeguard is off. Run /setup-motta-guardrails.")
     for spec in engine.modules:
@@ -220,7 +204,8 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
     words = (raw_args or "status").split()
     sub = words[0].lower()
     if sub == "status":
-        return status_text()
+        current = _context.get("platform") if isinstance(_context.get("platform"), str) else None
+        return status_text(words[1] if len(words) > 1 else current)
     if sub == "report":
         days = next((int(w) for w in words[1:] if w.isdigit()), 30)
         fmt = next((w for w in words[1:] if w in ("html", "md", "json")), "html")
@@ -235,7 +220,7 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
     if sub == "reload":
         get_engine().policies.invalidate()
         return status_text()
-    return "Usage: /guardrails status | report [days] [html|md|json] [en|pt] | policy | reload"
+    return "Usage: /guardrails status [platform] | report [days] [html|md|json] [en|pt] | policy | reload"
 
 
 # -- CLI ------------------------------------------------------------------------------------------
@@ -278,6 +263,6 @@ def register(ctx) -> None:
                          args_hint="[baseline] [category ...]")
     ctx.register_command("guardrails", guardrails_command,
                          description="Guardrails status, compliance report, policy",
-                         args_hint="status | report [days] [html|md|json] [en|pt] | policy | reload")
+                         args_hint="status [platform] | report [days] [html|md|json] [en|pt] | policy | reload")
     ctx.register_cli_command("motta-guardrails", "Motta Guardrails: self-test, compliance report, status",
                              cli_setup, cli_handler)

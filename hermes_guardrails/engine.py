@@ -154,7 +154,12 @@ class Engine:
         return next((m for m in self.modules if m.name == name), None)
 
     def mode_of(self, spec: ModuleSpec, policy: dict) -> str:
-        """``off`` unless the module's section is present in the effective policy."""
+        """Module mode: ``modules.<name>.mode`` wins, else the section's ``mode``, else the module
+        default when its section is present; ``off`` when neither names the module."""
+        override = (policy.get("modules") or {}).get(spec.name)
+        if isinstance(override, dict) and override.get("mode"):
+            mode = str(override["mode"]).lower()
+            return mode if mode in MODES else spec.default_mode
         if not spec.section:
             return "off"
         section = policy.get(spec.section)
@@ -162,13 +167,14 @@ class Engine:
             return "off"
         if not isinstance(section, dict):
             return spec.default_mode
-        mode = str(section.get("mode", spec.default_mode)).lower()
         if section.get("enabled") is False:
             return "off"
+        mode = str(section.get("mode", spec.default_mode)).lower()
         return mode if mode in MODES else spec.default_mode
 
-    def policy_for(self, platform: str | None) -> dict:
-        return self.policies.resolve(platform)
+    def policy_for(self, platform: str | None, *, sender_id: str | None = None,
+                   parent_session_id: str | None = None) -> dict:
+        return self.policies.resolve(platform, sender_id=sender_id, parent_session_id=parent_session_id)
 
     # -- running phases -------------------------------------------------------------------------
 
@@ -264,9 +270,16 @@ class Engine:
         state = self.sessions.get(session_id)
         if platform:
             state.platform = platform
+        sender = kw.get("sender_id") or state.sender_id
+        if kw.get("sender_id"):
+            state.sender_id = kw["sender_id"]
+        if kw.get("parent_session_id"):
+            state.parent_session_id = kw.pop("parent_session_id")
+        kw.pop("parent_session_id", None)
         effective_platform = platform or state.platform
+        policy = self.policy_for(effective_platform, sender_id=sender, parent_session_id=state.parent_session_id)
         return Event(
-            phase=phase, engine=self, state=state, policy=self.policy_for(effective_platform),
+            phase=phase, engine=self, state=state, policy=policy,
             session_id=session_id or "", platform=effective_platform or "", **kw,
         )
 
@@ -283,7 +296,7 @@ class Engine:
         event = self.new_event(phase, session_id=sid, platform=platform, text=text or "", tool_name=tool_name,
                                turn_id=f"eval-{uuid.uuid4().hex[:8]}", extra={"evaluation": True})
         if policy is not None:
-            event.policy = policy_mod.resolve(policy, platform)
+            event.policy = policy_mod.resolve(policy_mod.combine({}, policy), platform)
         outcome = self.run(event)
         if phase == "input":
             event.state.remember_user_message(text or "")
