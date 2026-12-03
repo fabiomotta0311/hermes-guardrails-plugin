@@ -1,5 +1,7 @@
 🇧🇷 Português | [🇺🇸 English](README.md)
 
+[![CI](https://github.com/fabiomotta0311/hermes-guardrails-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/fabiomotta0311/hermes-guardrails-plugin/actions/workflows/ci.yml)
+
 # Motta Guardrails
 
 Se você está colocando um agente de IA na frente de cliente real, você precisa de certeza — não esperança — de que ele vai manter o roteiro, proteger o dado do cliente e não estourar o orçamento. Quando isso falha, o custo não é um bug report, é exposição jurídica ou relação com cliente queimada. O Motta Guardrails te dá essa certeza: um painel único onde você define o que o agente pode e não pode fazer, é avisado automaticamente quando ele sai da linha, e consegue entregar pro jurídico/compliance do seu próprio cliente um relatório provando que está sob controle — não só a promessa de que está.

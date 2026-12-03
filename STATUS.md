@@ -1,18 +1,14 @@
 # Status
 
-Este documento descreve o estado real do projeto agora. O `README.md`/`README-pt.md` descrevem o produto final — o que o Motta Guardrails **vai ser**. Este arquivo descreve o que **já existe** no repositório, sem embelezar.
+Este documento descreve o estado **verificado** do projeto. O `README.md`/`README-pt.md` descrevem o produto — o que o Motta Guardrails promete entregar. Este arquivo diz, sem embelezar, o quanto disso está provado por teste hoje.
 
-## O que existe hoje
+## Como o estado é medido
 
-- Repositório público, licença MIT.
-- README bilíngue (inglês principal, português secundário) descrevendo a visão completa do produto.
-- 19 issues abertas no GitHub cobrindo o roadmap de construção: scaffold do plugin, schema de política, os 14 módulos do cockpit, bridge de observabilidade, e preparação para submissão ao catálogo Hermes.
-- Nenhum código de plugin executável ainda. Nenhuma das 19 issues foi implementada.
+- `tests/integration/test_readme_promises.py` roda o loop real do Hermes Agent em processo, com o plugin instalado num `HERMES_HOME` descartável e um LLM falso roteirizado (o mesmo fake que o próprio Hermes usa nos testes dele). Há um teste para cada promessa do README.
+- Promessas ainda não cumpridas aparecem como `xfail(strict=True)` com a issue que as resolve. Quando a correção entra, o teste passa a ser obrigatório.
+- O CI (`.github/workflows/ci.yml`) roda `hermes plugins validate` (o mesmo gate do catálogo) e a suíte inteira contra o Hermes `v0.23.6` e contra `main` (semanal).
 
-## Como este projeto é construído
+## Estado atual
 
-Todas as 19 issues são tarefas de construção independentes, não etapas com gate de teste entre si. A integração e o teste de ponta a ponta acontecem **uma única vez, no final, quando todas as issues estiverem implementadas** — não a cada issue fechada. Isso é intencional: este é um projeto novo, sem usuário em produção, então não há custo de regressão a proteger issue por issue. Testar cada módulo isoladamente antes da integração completa seria tempo de desenvolvimento gasto duas vezes.
-
-## Como acompanhar o progresso real
-
-O roadmap público em [issues](https://github.com/fabiomotta0311/hermes-guardrails-plugin/issues) é a fonte de verdade sobre o que falta construir. Issue fechada = tarefa implementada. Repositório sem release = produto ainda não testado ponta a ponta.
+- 14 módulos existem e seus autotestes isolados passam (`tests/unit`).
+- Dentro do Hermes real, **16 das 21 promessas testadas ainda falham** — ver issues #20, #21, #22 e #24 para a reestruturação em andamento.

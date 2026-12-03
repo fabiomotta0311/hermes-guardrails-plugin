@@ -1,5 +1,7 @@
 [🇧🇷 Português](README-pt.md) | 🇺🇸 English
 
+[![CI](https://github.com/fabiomotta0311/hermes-guardrails-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/fabiomotta0311/hermes-guardrails-plugin/actions/workflows/ci.yml)
+
 # Motta Guardrails
 
 If you're putting an AI agent in front of real clients, you need certainty — not hope — that it will stay on-script, protect customer data, and never blow through budget. When it doesn't, the cost isn't a bug report, it's legal exposure or a client relationship. Motta Guardrails gives you that certainty: one control panel where you define what your agent can and can't do, get notified automatically when it strays, and hand your own client's legal or compliance team a report proving it's under control — not just a promise that it is.
