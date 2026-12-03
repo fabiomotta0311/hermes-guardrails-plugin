@@ -175,11 +175,111 @@ def check_input(event, cfg) -> Decision | None:
     return Decision.flag("pii_in_user_message", types=sorted(set(kinds)), count=len(kinds))
 
 
+# -- in-transit tokenisation ----------------------------------------------------------------------
+
+_SKIP_ROLES = {"system", "developer"}
+_TEXT_PART_TYPES = {"text", "input_text", "output_text"}
+
+
+def _tokenize_content(content, tmap: TokenMap, types):
+    """Tokenise a message ``content`` (str or list of parts). Returns ``(new_content, n_found)``."""
+    if isinstance(content, str):
+        new, kinds = tmap.tokenize(content, types)
+        return new, len(kinds)
+    if isinstance(content, list):
+        found, out = 0, []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") in _TEXT_PART_TYPES and isinstance(part.get("text"), str):
+                new, kinds = tmap.tokenize(part["text"], types)
+                if kinds:
+                    part = {**part, "text": new}
+                    found += len(kinds)
+            elif isinstance(part, dict) and part.get("type") == "tool_result":
+                inner, n = _tokenize_content(part.get("content"), tmap, types)
+                if n:
+                    part = {**part, "content": inner}
+                    found += n
+            out.append(part)
+        return out, found
+    return content, 0
+
+
+def tokenize_request(request: dict, tmap: TokenMap, types=None) -> tuple[dict, int]:
+    """Copy of an OpenAI / Anthropic / Responses request with PII in conversation turns tokenised.
+
+    The system prompt and developer messages are left as they are: they are the operator's text,
+    and keeping them byte-stable preserves the provider's prompt cache.
+    """
+    total = 0
+    new_request = dict(request)
+    for key in ("messages", "input"):
+        items = request.get(key)
+        if not isinstance(items, list):
+            continue
+        new_items = []
+        for item in items:
+            if isinstance(item, dict) and item.get("role") not in _SKIP_ROLES and "content" in item:
+                content, n = _tokenize_content(item["content"], tmap, types)
+                if n:
+                    item = {**item, "content": content}
+                    total += n
+            elif isinstance(item, dict) and item.get("type") == "function_call_output" and isinstance(item.get("output"), str):
+                new, kinds = tmap.tokenize(item["output"], types)
+                if kinds:
+                    item = {**item, "output": new}
+                    total += len(kinds)
+            new_items.append(item)
+        new_request[key] = new_items
+    return new_request, total
+
+
+def _restore_any(value, tmap: TokenMap):
+    if isinstance(value, str):
+        return tmap.restore(value)
+    if isinstance(value, dict):
+        return {k: _restore_any(v, tmap) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_restore_any(v, tmap) for v in value]
+    return value
+
+
+def tokenize_llm_request(event, cfg) -> Decision | None:
+    if deferred(event, cfg) or not event.request:
+        return None
+    new_request, found = tokenize_request(event.request, token_map(event.state), cfg.get("types"))
+    if not found:
+        return None
+    return Decision.rewrite("pii_tokenized_in_transit", new_request, quiet=True, count=found)
+
+
+def restore_tool_args(event, cfg) -> Decision | None:
+    tmap = token_map(event.state)
+    if deferred(event, cfg) or not tmap.by_token or not event.request:
+        return None
+    restored = _restore_any(event.request, tmap)
+    if restored == event.request:
+        return None
+    return Decision.rewrite("pii_restored_in_tool_args", restored, quiet=True)
+
+
+def restore_output(event, cfg) -> Decision | None:
+    if not cfg.get("restore_in_output", True) or deferred(event, cfg):
+        return None
+    tmap = token_map(event.state)
+    restored = tmap.restore(event.text)
+    if restored == event.text:
+        return None
+    decision = Decision.replace("pii_restored_in_output", restored)
+    decision.quiet = True
+    return decision
+
+
 MODULE = {
     "name": NAME,
     "section": "pii",
     "priority": 15,
     "default_mode": "audit",
     "description": "Detects personal data and tokenises it before it reaches the model provider",
-    "phases": {"input": check_input},
+    "phases": {"input": check_input, "llm_request": tokenize_llm_request, "tool_request": restore_tool_args,
+               "output": restore_output},
 }

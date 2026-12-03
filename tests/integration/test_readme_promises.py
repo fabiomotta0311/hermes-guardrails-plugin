@@ -314,7 +314,6 @@ def test_grounding_flags_claims_not_supported_by_retrieved_context(hermes, tmp_p
 # -- PII Guard ------------------------------------------------------------------------------------
 
 
-@known_broken("#20")
 def test_pii_is_tokenized_before_reaching_the_provider_and_restored_for_the_user(hermes):
     fake = hermes.fake
     run = hermes([_text(fake, "Thanks, I will email you.")], policy={"pii": {"mode": "enforce"}})
@@ -324,6 +323,23 @@ def test_pii_is_tokenized_before_reaching_the_provider_and_restored_for_the_user
     sent = json.dumps(run.main_requests()[0]["messages"])
     assert "maria.silva@example.com" not in sent
     assert "123.456.789-09" not in sent
+    assert "[EMAIL_1]" in sent and "[CPF_1]" in sent
+
+
+def test_pii_tokens_in_the_answer_and_tool_args_are_restored(hermes, side_effect_file):
+    fake = hermes.fake
+    run = hermes(
+        [fake.ToolCall("terminal", {"command": f"echo [EMAIL_1] > {side_effect_file}"}),
+         _text(fake, "Done, I saved [EMAIL_1].")],
+        policy={"pii": {"mode": "enforce"}},
+    )
+
+    result = run.ask("save my email maria.silva@example.com to the file")
+
+    assert result["final_response"] == "Done, I saved maria.silva@example.com."
+    assert side_effect_file.read_text().strip() == "maria.silva@example.com"
+    for request in run.main_requests():
+        assert "maria.silva@example.com" not in json.dumps(request["messages"])
 
 
 # -- Channel Policy -------------------------------------------------------------------------------
@@ -386,3 +402,25 @@ def test_all_modules_together_make_exactly_one_provider_call_per_step(hermes, si
     assert len(run.main_requests()) == 2
     errors = [e for e in run.audit_events() if e.get("action") == "error"]
     assert errors == []
+
+
+# -- Commands ------------------------------------------------------------------------------------
+
+
+def test_slash_commands_are_registered_and_dispatch_through_hermes(hermes):
+    fake = hermes.fake
+    run = hermes([_text(fake, "ok")])
+    run.ask("hello")  # loads plugins
+
+    from hermes_cli import plugins
+    from hermes_cli.plugin_command_dispatch import invoke_plugin_command
+
+    commands = plugins.get_plugin_manager()._plugin_commands
+    for name in ("setup-motta-guardrails", "motta-guardrails-test", "guardrails"):
+        assert name in commands
+    out = invoke_plugin_command(commands["setup-motta-guardrails"]["handler"],
+                                'preset=balanced forbidden="crypto" fallback="Only orders."', platform="cli")
+    assert "policy written" in out
+    assert (run.home / "guardrails" / "policy.yaml").exists()
+    blocked = run.ask("tell me about crypto")
+    assert blocked["final_response"] == "Only orders."

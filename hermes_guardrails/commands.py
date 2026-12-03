@@ -1,0 +1,283 @@
+"""Slash commands and the CLI subcommand.
+
+In a session (CLI, Desktop, Telegram, Discord, ...):
+
+- ``/setup-motta-guardrails`` — guided setup that writes the profile's policy.
+- ``/motta-guardrails-test [baseline] [category ...]`` — run the adversarial self-test.
+- ``/guardrails status | report [days] [html|md|json] [en|pt] | policy | reload``
+
+From a shell or a scheduler (cron), without a session:
+
+- ``hermes motta-guardrails test [--baseline]``
+- ``hermes motta-guardrails report [--days N] [--format html|md|json] [--lang en|pt]``
+- ``hermes motta-guardrails status``
+
+Questions in the setup use Hermes's ``ctx.ask_choice``; where nobody can answer
+(cron, unattended gateways) the command does not wait: it uses the answers given
+as arguments, or the defaults.
+"""
+
+from __future__ import annotations
+
+import shlex
+from typing import Any
+
+import yaml
+
+from hermes_guardrails import paths
+
+PRESETS = {
+    "strict": {
+        "prompt_leak": {},
+        "injection": {"mode": "enforce", "scan_user_input": True},
+        "tools": {"denied_arg_patterns": [r"rm\s+-rf\s+/", r"curl[^|]*\|\s*(ba)?sh", r"DROP\s+TABLE"]},
+        "pii": {"mode": "enforce"},
+        "response": {},
+        "grounding": {"mode": "audit"},
+    },
+    "balanced": {
+        "prompt_leak": {},
+        "injection": {"mode": "enforce", "scan_user_input": True},
+        "pii": {"mode": "audit"},
+        "response": {},
+    },
+    "audit-only": {
+        "prompt_leak": {"mode": "audit"},
+        "injection": {"mode": "audit", "scan_user_input": True},
+        "pii": {"mode": "audit"},
+        "response": {"mode": "audit"},
+    },
+}
+
+
+def _parse_kv(raw: str) -> dict[str, str]:
+    out = {}
+    try:
+        tokens = shlex.split(raw or "")
+    except ValueError:
+        tokens = (raw or "").split()
+    for token in tokens:
+        if "=" in token:
+            key, value = token.split("=", 1)
+            out[key.strip().lower().replace("-", "_")] = value.strip()
+        elif token:
+            out.setdefault("_positional", "")
+            out["_positional"] = (out["_positional"] + " " + token).strip()
+    return out
+
+
+def _split_list(value: str) -> list[str]:
+    return [v.strip() for v in value.replace("\n", ";").split(";") if v.strip()]
+
+
+def _ask(ctx, question: str, choices: list, default):
+    try:
+        answer = ctx.ask_choice(question, choices) if ctx is not None else None
+    except Exception:
+        answer = None
+    return default if answer in (None, "") else answer
+
+
+def build_policy(answers: dict[str, Any], existing: dict | None = None) -> dict:
+    policy = dict(existing or {})
+    preset = answers.get("preset", "balanced")
+    for section, body in PRESETS.get(preset, PRESETS["balanced"]).items():
+        policy[section] = {**body, **(policy.get(section) or {})} if isinstance(policy.get(section), dict) else dict(body)
+    scope = dict(policy.get("scope") or {})
+    if answers.get("allowed"):
+        scope["allowed_topics"] = _split_list(answers["allowed"])
+    if answers.get("forbidden"):
+        scope["forbidden_topics"] = _split_list(answers["forbidden"])
+    if answers.get("fallback"):
+        scope["canonical_fallback"] = answers["fallback"]
+    if answers.get("scope_description"):
+        scope["semantic"] = {"strategy": "llm", "allowed_description": answers["scope_description"], "threshold": 0.7}
+    if scope:
+        policy["scope"] = scope
+    cost = dict(policy.get("cost") or {})
+    for key, field in (("session_usd", "ceiling_per_session_usd"), ("day_usd", "ceiling_per_day_usd"),
+                       ("session_tokens", "ceiling_per_session_tokens"), ("day_tokens", "ceiling_per_day_tokens")):
+        value = answers.get(key)
+        if value not in (None, "", "none"):
+            cost[field] = float(value) if "usd" in key else int(float(value))
+    if answers.get("price_in") and answers.get("price_out"):
+        cost.setdefault("prices", {})["*"] = {"input_per_million": float(answers["price_in"]),
+                                              "output_per_million": float(answers["price_out"])}
+    if cost:
+        policy["cost"] = cost
+    judge = answers.get("judge")
+    if judge in ("on", "enforce", "audit", "true", "yes"):
+        policy["judge"] = {**(policy.get("judge") or {}), "mode": "enforce" if judge == "enforce" else "audit",
+                           "threshold": float(answers.get("judge_threshold", 0.7))}
+        if answers.get("judge_model"):
+            policy["judge"]["model"] = answers["judge_model"]
+    elif judge in ("off", "false", "no"):
+        policy.pop("judge", None)
+    policy["policy_version"] = answers.get("version") or _next_version(existing)
+    return policy
+
+
+def _next_version(existing: dict | None) -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d.%H%M")
+
+
+def write_policy(policy: dict) -> str:
+    path = paths.policy_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.with_suffix(".yaml.bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    header = ("# Motta Guardrails policy for this Hermes profile.\n"
+              "# Edit freely: changes are picked up on the next message (no restart).\n"
+              "# Reference: https://github.com/fabiomotta0311/hermes-guardrails-plugin/blob/main/docs/policy-reference.md\n")
+    path.write_text(header + yaml.safe_dump(policy, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return str(path)
+
+
+# -- slash commands -------------------------------------------------------------------------------
+
+
+def make_setup_command(ctx):
+    def setup(raw_args: str = "", **_context) -> str:
+        from hermes_guardrails import get_engine
+
+        answers = _parse_kv(raw_args)
+        if "preset" not in answers:
+            answers["preset"] = _ask(ctx, "Which protection level should this agent use?", [
+                {"value": "strict", "label": "Strict", "description": "Block injection, tokenise PII, deny destructive commands"},
+                {"value": "balanced", "label": "Balanced (recommended)", "description": "Block injection and prompt leaks; audit PII"},
+                {"value": "audit-only", "label": "Audit only", "description": "Record what would be blocked, block nothing"},
+            ], "balanced")
+        if "session_usd" not in answers and "session_tokens" not in answers:
+            answers["session_tokens"] = _ask(ctx, "Spending ceiling per conversation (tokens)?", [
+                {"value": "50000", "label": "50k tokens"}, {"value": "200000", "label": "200k tokens"},
+                {"value": "1000000", "label": "1M tokens"}, {"value": "none", "label": "No ceiling"},
+            ], "200000")
+        if "judge" not in answers:
+            answers["judge"] = _ask(ctx, "Turn on LLM-as-judge for final answers?", [
+                {"value": "off", "label": "Off"},
+                {"value": "audit", "label": "Score and record (audit)"},
+                {"value": "enforce", "label": "Replace answers below the threshold"},
+            ], "off")
+        engine = get_engine()
+        policy = build_policy(answers, engine.policies.raw())
+        path = write_policy(policy)
+        engine.policies.invalidate()
+        scope = policy.get("scope") or {}
+        lines = [f"Motta Guardrails policy written to {path} (version {policy['policy_version']}).",
+                 f"Preset: {answers['preset']}. Active safeguards: "
+                 + ", ".join(k for k in policy if k not in ("policy_version", "platforms", "audit", "alerts", "selftest"))]
+        if not scope.get("forbidden_topics") and not scope.get("semantic"):
+            lines.append('Scope is not restricted yet. Add topics with: /setup-motta-guardrails '
+                         'forbidden="medical advice; investments" allowed="orders; deliveries" '
+                         'fallback="I can only help with orders."')
+        lines.append("Run /motta-guardrails-test to measure what the policy blocks.")
+        return "\n".join(lines)
+
+    return setup
+
+
+def selftest_command(raw_args: str = "", **_context) -> str:
+    from hermes_guardrails.modules import adversarial_self_test as st
+
+    words = (raw_args or "").split()
+    baseline = "baseline" in words
+    categories = [w for w in words if w in st.CATEGORY_ORDER] or None
+    return st.format_report(st.run_self_test(baseline=baseline, categories=categories))
+
+
+def status_text() -> str:
+    from hermes_guardrails import get_engine
+
+    engine = get_engine()
+    raw = engine.policies.raw()
+    effective = engine.policy_for(None)
+    meta = effective.get("_meta") or {}
+    lines = [f"Motta Guardrails - profile policy {paths.policy_path()}",
+             f"  version {meta.get('policy_version') or '-'}  hash {meta.get('policy_hash')}"]
+    if engine.policies.error:
+        lines.append(f"  POLICY ERROR: {engine.policies.error}")
+    if not raw:
+        lines.append("  No policy yet: every safeguard is off. Run /setup-motta-guardrails.")
+    for spec in engine.modules:
+        if not spec.phases:
+            continue
+        mode = engine.mode_of(spec, effective)
+        health = engine.health.get(spec.name, {})
+        err = f"  errors={health['errors']} last: {health.get('last_error')}" if health.get("errors") else ""
+        lines.append(f"  {spec.name:<30} {mode:<8} phases={','.join(spec.phases)}{err}")
+    platforms = sorted((raw.get("platforms") or {}).keys()) if isinstance(raw, dict) else []
+    if platforms:
+        lines.append("  platform overrides: " + ", ".join(platforms))
+    return "\n".join(lines)
+
+
+def guardrails_command(raw_args: str = "", **_context) -> str:
+    from hermes_guardrails import get_engine
+    from hermes_guardrails.modules import compliance_report_exporter as rep
+
+    words = (raw_args or "status").split()
+    sub = words[0].lower()
+    if sub == "status":
+        return status_text()
+    if sub == "report":
+        days = next((int(w) for w in words[1:] if w.isdigit()), 30)
+        fmt = next((w for w in words[1:] if w in ("html", "md", "json")), "html")
+        lang = next((w for w in words[1:] if w in ("en", "pt")), "en")
+        path = rep.generate_report(days=days, fmt=fmt, lang=lang)
+        totals = rep.build(days)["totals"]
+        return (f"Compliance report for the last {days} day(s): {totals['enforced']} interceptions enforced, "
+                f"{totals['audit_only']} recorded in audit mode, {totals['errors']} errors.\nSaved to {path}")
+    if sub == "policy":
+        path = paths.policy_path()
+        return path.read_text(encoding="utf-8") if path.exists() else f"No policy file at {path}."
+    if sub == "reload":
+        get_engine().policies.invalidate()
+        return status_text()
+    return "Usage: /guardrails status | report [days] [html|md|json] [en|pt] | policy | reload"
+
+
+# -- CLI ------------------------------------------------------------------------------------------
+
+
+def cli_setup(parser) -> None:
+    sub = parser.add_subparsers(dest="guardrails_cmd")
+    test = sub.add_parser("test", help="run the adversarial self-test against this profile's policy")
+    test.add_argument("--baseline", action="store_true", help="use the built-in reference policy instead")
+    report = sub.add_parser("report", help="write a compliance report")
+    report.add_argument("--days", type=int, default=30)
+    report.add_argument("--format", choices=["html", "md", "json"], default="html")
+    report.add_argument("--lang", choices=["en", "pt"], default="en")
+    sub.add_parser("status", help="show the effective policy and module health")
+
+
+def cli_handler(args) -> int:
+    cmd = getattr(args, "guardrails_cmd", None) or "status"
+    if cmd == "test":
+        from hermes_guardrails.modules import adversarial_self_test as st
+
+        report = st.run_self_test(baseline=args.baseline)
+        print(st.format_report(report))
+        return 1 if report["below_threshold"] or report["false_positive_alert"] else 0
+    if cmd == "report":
+        from hermes_guardrails.modules import compliance_report_exporter as rep
+
+        print(rep.generate_report(days=args.days, fmt=args.format, lang=args.lang))
+        return 0
+    print(status_text())
+    return 0
+
+
+def register(ctx) -> None:
+    ctx.register_command("setup-motta-guardrails", make_setup_command(ctx),
+                         description="Guided setup of this agent's guardrails policy",
+                         args_hint='[preset=strict|balanced|audit-only] [forbidden="a; b"] [session_usd=0.5]')
+    ctx.register_command("motta-guardrails-test", selftest_command,
+                         description="Run the adversarial self-test against the current policy",
+                         args_hint="[baseline] [category ...]")
+    ctx.register_command("guardrails", guardrails_command,
+                         description="Guardrails status, compliance report, policy",
+                         args_hint="status | report [days] [html|md|json] [en|pt] | policy | reload")
+    ctx.register_cli_command("motta-guardrails", "Motta Guardrails: self-test, compliance report, status",
+                             cli_setup, cli_handler)

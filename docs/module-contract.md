@@ -39,9 +39,10 @@ A module is **active** when its section is present in the effective policy
 |---|---|---|---|
 | `input` | `pre_llm_call` hook | the user message | `block` → Hermes answers with the message and **never calls the LLM** |
 | `llm_request` | `llm_request` middleware | — (`event.request`) | `rewrite` → the provider request Hermes sends |
+| `tool_request` | `tool_request` middleware | — (`event.request` = the tool arguments) | `rewrite` → the arguments the tool receives |
 | `tool_pre` | `pre_tool_call` hook | — (`event.tool_name`, `event.args`) | `block` → the tool **never executes**; the model gets the message as the tool result |
 | `tool_result` | `transform_tool_result` hook | the tool result | `replace` → what the model reads |
-| `output` | `transform_llm_output` hook (once per turn, final answer) | the final answer | `replace` → what the user sees and what is stored |
+| `output` | `transform_llm_output` hook (once per turn, final answer; registered with `hold_stream`) | the final answer | `replace` → what the user sees and what is stored |
 | `usage` | `post_api_request` / `post_auxiliary_call` hooks | — (`event.usage`) | observe only |
 
 The plugin registers **no execution middleware** (`llm_execution`,
@@ -56,7 +57,7 @@ Within a phase, modules run by ascending `priority` (ties by name):
 | priority | module | phases |
 |---|---|---|
 | 10 | cost_circuit_breaker | usage, input, llm_request, tool_pre |
-| 15 | pii_guard | input |
+| 15 | pii_guard | input, llm_request, tool_request, output |
 | 20 | prompt_leak_guard | input, output |
 | 25 | injection_guard | input, tool_result |
 | 30 | scope_intent_guard | input |
