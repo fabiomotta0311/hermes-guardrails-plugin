@@ -42,6 +42,8 @@ def _pre_llm_call(session_id="", turn_id="", task_id="", user_message="", conver
     state.remember_user_message(event.text)
     if outcome.blocked is not None:
         return {"action": "block", "message": outcome.blocked.message or "Blocked by guardrails policy."}
+    if outcome.notes:
+        return {"context": "\n".join(outcome.notes)}
     return None
 
 
@@ -103,7 +105,8 @@ def _post_api_request(session_id="", task_id="", platform="", model="", provider
     event = engine.new_event(
         "usage", session_id=session_id, platform=platform, task_id=task_id or "", model=model or "",
         provider=provider or "", usage=dict(usage or {}),
-        extra={"base_url": base_url or "", "aux_task": extra.get("aux_task") or ""},
+        extra={"base_url": base_url or "", "aux_task": extra.get("aux_task") or "",
+               "assistant_content_chars": extra.get("assistant_content_chars") or 0},
     )
     engine.run(event)
     return None

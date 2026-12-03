@@ -142,3 +142,20 @@ def test_injected_content_makes_sending_tools_blocked(hermes, tmp_path, side_eff
     run.ask("read my mail")
     assert not side_effect_file.exists()
     assert any(e.get("rule") == "tainted_hostile_action_blocked" for e in run.audit_events())
+
+
+# -- Cost warnings (#37) -------------------------------------------------------------------------
+
+def test_budget_warning_reaches_the_agent_before_the_ceiling(hermes):
+    import json
+
+    fake = hermes.fake
+    run = hermes([fake.Text("one", prompt_tokens=60, completion_tokens=25), fake.Text("two")],
+                 policy={"cost": {"ceiling_per_session_tokens": 100, "warn_at": 0.8}})
+    agent = run.agent()
+    run.ask("first", agent=agent)
+    run.ask("second", agent=agent)
+
+    assert len(run.main_requests()) == 2
+    assert "guardrails budget notice" in json.dumps(run.main_requests()[1]["messages"])
+    assert any(e.get("rule", "").startswith("cost_warning") for e in run.audit_events())

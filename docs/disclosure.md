@@ -55,7 +55,8 @@ All under the active Hermes profile:
 |---|---|
 | `<HERMES_HOME>/guardrails/policy.yaml` | the policy (read; written only by `/setup-motta-guardrails`, which keeps a `.bak`) |
 | `<HERMES_HOME>/plugin-data/motta-guardrails/audit/YYYY-MM-DD.jsonl` | one line per decision: module, phase, rule, action, enforced, mode, session/turn id, platform, tool name, numeric details, policy version/hash. **No message, answer or tool content.** With `audit.include_excerpts: true`, a 160-character excerpt with personal data redacted is added. |
-| `<HERMES_HOME>/plugin-data/motta-guardrails/state/cost-YYYY-MM-DD.json` | the day's token and USD totals |
+| `<HERMES_HOME>/plugin-data/motta-guardrails/state/cost-*.json` | day and month token/USD totals per model |
+| `<Hermes root>/plugin-data/motta-guardrails-fleet/` | fleet-wide daily totals, only when a `*_fleet` ceiling is set |
 | `<HERMES_HOME>/plugin-data/motta-guardrails/selftest/*.json` | self-test reports (generated attack prompts and verdicts; no user data) |
 | `<HERMES_HOME>/plugin-data/motta-guardrails/reports/*` | compliance reports you generate |
 
@@ -78,6 +79,7 @@ requires).
   Hermes's host-owned `ctx.llm` — your own configured provider and
   credentials, one auxiliary call each. With `pii` in enforce mode the judge
   receives tokenised text.
+- **Prices (opt-in):** with `cost.pricing_source: openrouter`, the public model price list is fetched from `openrouter.ai` at most once a day and cached under `plugin-data` (no credentials, nothing about your usage is sent).
 - **OpenTelemetry:** if `opentelemetry-api` is installed and your process
   configured a tracer provider/exporter, decisions and per-call costs become
   spans exported wherever you configured. The plugin configures no exporter.

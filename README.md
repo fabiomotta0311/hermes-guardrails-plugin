@@ -125,7 +125,7 @@ Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (8
 | **Taint Guard** | After the agent reads untrusted content, risky actions go to a person through Hermes's approval gate; injected content blocks sending tools |
 | **Response Guard** | Validates the final response before it propagates downstream |
 | **LLM-as-Judge** | Configurable quality/compliance evaluation, with reason and threshold |
-| **Cost Circuit Breaker** | Spend ceiling per session/project/day, with automatic blocking |
+| **Cost Circuit Breaker** | Spend ceilings per session/project/day/month and across all projects, early warnings to the agent, automatic blocking |
 | **Grounding / Faithfulness Check** | Checks whether claims are supported by retrieved context (RAG) |
 | **Adversarial Self-Test** | Continuous self-test against a categorized attack bank |
 | **Compliance Report Exporter** | Audit report readable by non-technical stakeholders |
@@ -152,6 +152,7 @@ Every safeguard runs from the native Hermes hook that owns that moment of the ag
 | `/setup-motta-guardrails` | Guided setup that writes the profile's policy |
 | `/motta-guardrails-test [baseline] [category]` | Adversarial self-test against the live policy |
 | `/guardrails status [platform]` | Effective policy, mode and health of every module |
+| `/guardrails cost` | Spend per session, day, month and fleet, per model, with a projection to the daily ceiling |
 | `/guardrails verify` | Verify the tamper-evident audit chain (edited, removed or reordered entries) |
 | `/guardrails report [days] [html\|md\|json] [en\|pt]` | Compliance report for the client's legal/compliance team |
 | `hermes motta-guardrails test \| report \| status` | Same from the shell — schedule the self-test and the monthly report with cron |

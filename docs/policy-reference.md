@@ -97,6 +97,10 @@ tools:
 cost:
   ceiling_per_session_usd: 0.50
   ceiling_per_day_usd: 20
+  ceiling_per_month_usd: 300
+  ceiling_per_day_usd_fleet: 100     # all profiles of this install together
+  warn_at: [0.5, 0.8, 0.95]          # budget notice to the agent before the ceiling
+  pricing_source: policy             # or openrouter (opt-in daily fetch of public prices)
   ceiling_per_session_tokens: 300000
   prices:                           # USD per million tokens ("*" = any other model)
     "*": {input_per_million: 3, output_per_million: 15}

@@ -27,7 +27,7 @@ import urllib.request
 
 logger = logging.getLogger("motta_guardrails.alerts")
 
-_RANK = {"flag": 0, "replace": 1, "block": 2, "error": 3}
+_RANK = {"flag": 0, "note": 0, "approve": 1, "replace": 1, "block": 2, "error": 3}
 _QUEUE: "queue.Queue[tuple[str, bytes, dict]]" = queue.Queue(maxsize=500)
 _WORKER: threading.Thread | None = None
 _LOCK = threading.Lock()

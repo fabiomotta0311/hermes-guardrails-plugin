@@ -125,7 +125,7 @@ Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configu
 | **Taint Guard** | Depois que o agente lê conteúdo não confiável, ações arriscadas vão para aprovação de uma pessoa no próprio Hermes; conteúdo com injeção bloqueia ferramentas de envio |
 | **Response Guard** | Valida a resposta final antes dela seguir no fluxo — pode substituir por resposta canônica |
 | **LLM-as-Judge** | Avaliação configurável de qualidade/conformidade da resposta, com reason e threshold |
-| **Cost Circuit Breaker** | Teto de gasto por sessão/projeto/dia, com bloqueio automático de novas chamadas |
+| **Cost Circuit Breaker** | Tetos de gasto por sessão/projeto/dia/mês e somando todos os projetos, avisos antecipados ao agente, bloqueio automático de novas chamadas |
 | **Grounding / Faithfulness Check** | Confere se afirmações citadas estão apoiadas no contexto recuperado (RAG) |
 | **Adversarial Self-Test** | Banco de ataques categorizado, execução on-demand/agendada, relatório de taxa de detecção e deriva ao longo do tempo |
 | **Compliance Report Exporter** | Relatório de auditoria legível por não-técnico, por período/projeto |
@@ -152,6 +152,7 @@ Cada salvaguarda roda a partir do hook nativo do Hermes dono daquele momento do 
 | `/setup-motta-guardrails` | Setup guiado que grava a política do profile |
 | `/motta-guardrails-test [baseline] [categoria]` | Autoteste adversarial contra a política em vigor |
 | `/guardrails status [plataforma]` | Política efetiva, modo e saúde de cada módulo |
+| `/guardrails cost` | Gasto por sessão, dia, mês e frota, por modelo, com projeção até o teto diário |
 | `/guardrails verify` | Verifica a cadeia de auditoria à prova de adulteração (entradas editadas, removidas ou reordenadas) |
 | `/guardrails report [dias] [html\|md\|json] [en\|pt]` | Relatório de compliance para o jurídico do cliente |
 | `hermes motta-guardrails test \| report \| status` | O mesmo pelo terminal — agende o autoteste e o relatório mensal no cron |

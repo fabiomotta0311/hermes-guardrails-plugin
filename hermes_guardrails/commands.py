@@ -236,6 +236,13 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
         totals = rep.build(days)["totals"]
         return (f"Compliance report for the last {days} day(s): {totals['enforced']} interceptions enforced, "
                 f"{totals['audit_only']} recorded in audit mode, {totals['errors']} errors.\nSaved to {path}")
+    if sub == "cost":
+        from hermes_guardrails.modules import cost_circuit_breaker as cost
+
+        engine = get_engine()
+        sid = _context.get("session_id") if isinstance(_context.get("session_id"), str) else ""
+        state = engine.sessions.get(sid)
+        return cost.report_text(state, engine.policy_for(state.platform or None).get("cost") or {})
     if sub == "verify":
         return verify_text()
     if sub == "policy":
@@ -244,7 +251,7 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
     if sub == "reload":
         get_engine().policies.invalidate()
         return status_text()
-    return "Usage: /guardrails status [platform] | verify | report [days] [html|md|json] [en|pt] | policy | reload"
+    return "Usage: /guardrails status [platform] | cost | verify | report [days] [html|md|json] [en|pt] | policy | reload"
 
 
 # -- CLI ------------------------------------------------------------------------------------------
@@ -293,6 +300,6 @@ def register(ctx) -> None:
                          args_hint="[baseline] [category ...]")
     ctx.register_command("guardrails", guardrails_command,
                          description="Guardrails status, compliance report, policy",
-                         args_hint="status [platform] | verify | report [days] [html|md|json] [en|pt] | policy | reload")
+                         args_hint="status [platform] | cost | verify | report [days] [html|md|json] [en|pt] | policy | reload")
     ctx.register_cli_command("motta-guardrails", "Motta Guardrails: self-test, compliance report, status",
                              cli_setup, cli_handler)
