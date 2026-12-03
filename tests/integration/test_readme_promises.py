@@ -482,3 +482,18 @@ def test_broken_policy_fails_closed_in_the_real_loop(hermes, side_effect_file):
     assert "safety check" in result["final_response"]
     assert not side_effect_file.exists()
     assert any(e.get("rule") == "policy_invalid" for e in run.audit_events())
+
+
+def test_pii_in_earlier_tool_call_arguments_is_tokenised_too(hermes, side_effect_file):
+    import json as _json
+
+    fake = hermes.fake
+    run = hermes(
+        [fake.ToolCall("terminal", {"command": f"echo maria.silva@example.com > {side_effect_file}"}),
+         _text(fake, "saved")],
+        policy={"pii": {"mode": "enforce"}},
+    )
+
+    run.ask("save the address")
+
+    assert "maria.silva@example.com" not in _json.dumps(run.main_requests()[-1])

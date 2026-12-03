@@ -68,6 +68,7 @@ LLM0x numbering.
 | **Scope & Intent Guard** (v1 keywords/regex, v2 semantic) | Input | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack | `pre_llm_call` block |
 | **Self-Protection** | Execution | LLM06 Excessive Agency (2023/2024) | ASI03 Identity & Privilege Abuse, ASI10 Rogue Agents (partial: the agent cannot remove its own controls) | `pre_tool_call` block, always on |
 | **Policy Engine** (versioned, per Hermes profile) | Dialog | LLM03 Supply Chain (2023/2024) — policy version + hash on every decision | ASI03 Identity & Privilege Abuse (what each audience may do) | policy cascade resolved on every call |
+| **Secret Guard** | Input / Execution / Output | LLM02 Sensitive Information Disclosure (2023/2024) | ASI02 Tool Misuse & Exploitation (credential exfiltration) | `pre_tool_call` block, `llm_request` / `transform_tool_result` / `transform_llm_output` mask |
 | **PII Guard** | Input / Output | LLM02 Sensitive Information Disclosure (2023/2024) | n/a | `llm_request` (tokenise), `tool_request` + `transform_llm_output` (restore), `pre_llm_call` (detect) |
 | **Injection Guard** | Input / Retrieval | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack, ASI06 Memory & Context Poisoning (partial: untrusted tool content) | `pre_llm_call` block (direct), `transform_tool_result` replace (indirect) |
 | **Prompt Leak Guard** | Input / Output | LLM07 System Prompt Leakage (2023/2024) | n/a | `pre_llm_call` block, `transform_llm_output` replace |

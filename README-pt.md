@@ -118,6 +118,7 @@ Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configu
 | **Policy Engine** | Políticas versionadas e isoladas por projeto/cliente — escopo, tom, tópicos proibidos |
 | **Self-Protection** | O agente não consegue editar, apagar nem desligar os próprios guardrails; toda mudança de política fica registrada |
 | **PII Guard** | Detecção e tokenização de dados pessoais em trânsito |
+| **Secret Guard** | Credenciais (chaves de API, tokens, chaves privadas) bloqueadas em chamadas de ferramenta e mascaradas antes do provedor, nos resultados de ferramenta e nas respostas |
 | **Injection Guard** | Defesa contra prompt injection direta e indireta (via conteúdo de ferramenta) |
 | **Prompt Leak Guard** | Bloqueia tentativas de exfiltrar o system prompt / instruções internas |
 | **Tool Call Guard** | Valida e pode bloquear chamadas de ferramenta fora de política |

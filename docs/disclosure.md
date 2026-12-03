@@ -35,6 +35,10 @@ is reached. `transform_llm_output` is registered with Hermes's `hold_stream`
 (setting `hold_stream`, default on): users receive the checked final answer
 instead of a token stream.
 
+## Credentials
+
+The Secret Guard masks credentials (API keys, tokens, private keys, passwords in assignments) in provider requests — system prompt and earlier tool-call arguments included — in tool results and in answers, and refuses tool calls that carry them. Masks are one-way unless you list a local tool in `secrets.restore_tools`. The audit trail stores the credential type, length and a 10-character SHA-256 fingerprint, never the value; the value-to-mask map lives in process memory only.
+
 ## Self-protection
 
 While enabled, the plugin refuses agent tool calls that would write, move or delete its policy, its data under `plugin-data/motta-guardrails/`, its own installed files, or Hermes's `config.yaml` / `.env`, and shell commands that disable or reconfigure it. Reading them stays allowed. Every change of the effective policy (from any source) is recorded in the audit trail as `policy_changed` with the old and new hash.

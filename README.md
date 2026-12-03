@@ -118,6 +118,7 @@ Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (8
 | **Policy Engine** | Versioned policies, isolated per project/client |
 | **Self-Protection** | The agent cannot edit, delete or switch off its own guardrails; every policy change is logged |
 | **PII Guard** | Detection and tokenization of personal data in transit |
+| **Secret Guard** | Credentials (API keys, tokens, private keys) blocked in tool calls and masked before the provider, in tool results and in answers |
 | **Injection Guard** | Defense against direct and indirect prompt injection |
 | **Prompt Leak Guard** | Blocks attempts to exfiltrate the system prompt |
 | **Tool Call Guard** | Validates and blocks out-of-policy tool calls |

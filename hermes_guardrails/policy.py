@@ -63,6 +63,7 @@ PRESETS: dict[str, dict] = {
         "injection": {"mode": "enforce", "scan_user_input": True},
         "tools": {"denied_arg_patterns": [r"rm\s+-rf\s+/", r"curl[^|]*\|\s*(ba)?sh", r"DROP\s+TABLE"]},
         "pii": {"mode": "enforce"},
+        "secrets": {"mode": "enforce"},
         "response": {},
         "grounding": {"mode": "audit"},
     },
@@ -70,12 +71,14 @@ PRESETS: dict[str, dict] = {
         "prompt_leak": {},
         "injection": {"mode": "enforce", "scan_user_input": True},
         "pii": {"mode": "audit"},
+        "secrets": {"mode": "enforce"},
         "response": {},
     },
     "audit-only": {
         "prompt_leak": {"mode": "audit"},
         "injection": {"mode": "audit", "scan_user_input": True},
         "pii": {"mode": "audit"},
+        "secrets": {"mode": "audit"},
         "response": {"mode": "audit"},
     },
 }

@@ -181,8 +181,10 @@ _SKIP_ROLES = {"system", "developer"}
 _TEXT_PART_TYPES = {"text", "input_text", "output_text"}
 
 
-def _tokenize_content(content, tmap: TokenMap, types):
-    """Tokenise a message ``content`` (str or list of parts). Returns ``(new_content, n_found)``."""
+def _tokenize_content(content, tmap, types):
+    """Tokenise a message ``content`` (str or list of parts). Returns ``(new_content, n_found)``.
+
+    ``tmap`` is anything with ``tokenize(text, types) -> (text, kinds)`` (PII and secret maps)."""
     if isinstance(content, str):
         new, kinds = tmap.tokenize(content, types)
         return new, len(kinds)
@@ -199,12 +201,55 @@ def _tokenize_content(content, tmap: TokenMap, types):
                 if n:
                     part = {**part, "content": inner}
                     found += n
+            elif isinstance(part, dict) and part.get("type") == "tool_use" and isinstance(part.get("input"), dict):
+                new_input, n = _tokenize_strings(part["input"], tmap, types)
+                if n:
+                    part = {**part, "input": new_input}
+                    found += n
             out.append(part)
         return out, found
     return content, 0
 
 
-def tokenize_request(request: dict, tmap: TokenMap, types=None) -> tuple[dict, int]:
+def _tokenize_strings(value, tmap, types):
+    """Tokenise every string inside a nested structure (tool-call arguments)."""
+    if isinstance(value, str):
+        new, kinds = tmap.tokenize(value, types)
+        return new, len(kinds)
+    if isinstance(value, dict):
+        total, out = 0, {}
+        for k, v in value.items():
+            out[k], n = _tokenize_strings(v, tmap, types)
+            total += n
+        return out, total
+    if isinstance(value, list):
+        total, out = 0, []
+        for v in value:
+            nv, n = _tokenize_strings(v, tmap, types)
+            out.append(nv)
+            total += n
+        return out, total
+    return value, 0
+
+
+def _tokenize_tool_calls(item: dict, tmap, types) -> tuple[dict, int]:
+    """Arguments the model put in earlier tool calls (chat-completions ``tool_calls``)."""
+    calls = item.get("tool_calls")
+    if not isinstance(calls, list):
+        return item, 0
+    total, new_calls = 0, []
+    for call in calls:
+        fn = call.get("function") if isinstance(call, dict) else None
+        if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+            new_args, kinds = tmap.tokenize(fn["arguments"], types)
+            if kinds:
+                call = {**call, "function": {**fn, "arguments": new_args}}
+                total += len(kinds)
+        new_calls.append(call)
+    return ({**item, "tool_calls": new_calls}, total) if total else (item, 0)
+
+
+def tokenize_request(request: dict, tmap, types=None, *, include_system: bool = False) -> tuple[dict, int]:
     """Copy of an OpenAI / Anthropic / Responses request with PII in conversation turns tokenised.
 
     The system prompt and developer messages are left as they are: they are the operator's text,
@@ -218,7 +263,7 @@ def tokenize_request(request: dict, tmap: TokenMap, types=None) -> tuple[dict, i
             continue
         new_items = []
         for item in items:
-            if isinstance(item, dict) and item.get("role") not in _SKIP_ROLES and "content" in item:
+            if isinstance(item, dict) and (include_system or item.get("role") not in _SKIP_ROLES) and "content" in item:
                 content, n = _tokenize_content(item["content"], tmap, types)
                 if n:
                     item = {**item, "content": content}
@@ -228,12 +273,27 @@ def tokenize_request(request: dict, tmap: TokenMap, types=None) -> tuple[dict, i
                 if kinds:
                     item = {**item, "output": new}
                     total += len(kinds)
+            elif isinstance(item, dict) and item.get("type") == "function_call" and isinstance(item.get("arguments"), str):
+                new, kinds = tmap.tokenize(item["arguments"], types)
+                if kinds:
+                    item = {**item, "arguments": new}
+                    total += len(kinds)
+            if isinstance(item, dict) and item.get("tool_calls"):
+                item, n = _tokenize_tool_calls(item, tmap, types)
+                total += n
             new_items.append(item)
         new_request[key] = new_items
+    if include_system:
+        for key in ("system", "instructions"):
+            if key in request:
+                content, n = _tokenize_content(request[key], tmap, types)
+                if n:
+                    new_request[key] = content
+                    total += n
     return new_request, total
 
 
-def _restore_any(value, tmap: TokenMap):
+def _restore_any(value, tmap):
     if isinstance(value, str):
         return tmap.restore(value)
     if isinstance(value, dict):
