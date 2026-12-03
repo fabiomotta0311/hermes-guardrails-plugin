@@ -230,7 +230,7 @@ def status_text(platform: str | None = None, sender_id: str | None = None) -> st
         lines.append("  No policy yet: every safeguard is off. Run /setup-motta-guardrails.")
     lines.append(f"  {'module':<30} {'mode':<8} {'on error':<9} {'runs':>6} {'enforced':>9} {'recorded':>9} {'errors':>7}")
     for spec in engine.modules:
-        if not spec.phases:
+        if not spec.phases or spec.internal:
             continue
         mode = engine.mode_of(spec, effective)
         failure = engine.failure_mode_of(spec, effective) if mode != "off" else "-"

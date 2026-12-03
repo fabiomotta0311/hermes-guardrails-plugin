@@ -157,6 +157,7 @@ class ModuleSpec:
     default_mode: str = "enforce"
     default_failure_mode: str = "open"
     always_on: bool = False
+    internal: bool = False  # plumbing (drill observers): hidden from status and the cockpit
     description: str = ""
 
     @classmethod
@@ -169,6 +170,7 @@ class ModuleSpec:
             default_mode=decl.get("default_mode", "enforce"),
             default_failure_mode=decl.get("default_failure_mode", "open"),
             always_on=bool(decl.get("always_on", False)),
+            internal=bool(decl.get("internal", False)),
             description=decl.get("description", ""),
         )
 

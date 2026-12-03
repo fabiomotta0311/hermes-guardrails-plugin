@@ -1,0 +1,10 @@
+{
+  "name": "motta-guardrails",
+  "label": "Guardrails",
+  "description": "Motta Guardrails cockpit: interceptions, module health, spend, self-test and audit-trail integrity.",
+  "icon": "Shield",
+  "version": "1.1.0",
+  "tab": { "path": "/guardrails", "position": "end" },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py"
+}
