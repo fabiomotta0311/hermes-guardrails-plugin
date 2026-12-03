@@ -58,6 +58,7 @@ Within a phase, modules run by ascending `priority` (ties by name):
 |---|---|---|
 | 5 | self_protection (always on) | tool_pre |
 | 10 | cost_circuit_breaker | usage, input, llm_request, tool_pre |
+| 12 | secret_guard | input, llm_request, tool_request, tool_pre, tool_result, output |
 | 15 | pii_guard | input, llm_request, tool_request, output |
 | 20 | prompt_leak_guard | input, output |
 | 25 | injection_guard | input, tool_result |

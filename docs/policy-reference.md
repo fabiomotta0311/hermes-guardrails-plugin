@@ -70,6 +70,10 @@ injection:
   mode: enforce
   scan_user_input: true
 
+secrets:                            # credentials: blocked in tool calls, masked everywhere else
+  restore_tools: []                 # opt-in: local tools that may receive the real value behind a mask
+  allow_tools: []
+
 pii:
   mode: enforce                     # tokenise personal data before it reaches the provider
   types: [email, phone, cpf, cnpj, card, iban, ssn]
