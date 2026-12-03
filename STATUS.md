@@ -8,12 +8,13 @@ Este documento descreve o estado **verificado** do projeto. O `README.md`/`READM
 - Promessas ainda não cumpridas aparecem como `xfail(strict=True)` com a issue que as resolve. Quando a correção entra, o teste passa a ser obrigatório.
 - O CI (`.github/workflows/ci.yml`) roda `hermes plugins validate` (o mesmo gate do catálogo) e a suíte inteira contra o Hermes `v0.23.6` e contra `main` (semanal).
 
-## Estado atual (1.0.0)
+## Estado atual (1.1.0)
 
-- Engine com fases ligado aos pontos nativos do Hermes (`pre_llm_call`, `pre_tool_call`, `transform_tool_result`, `transform_llm_output` com `hold_stream`, `post_api_request`/`post_auxiliary_call`, middleware `llm_request` e `tool_request`). Nenhum middleware de execução: nada roda duas vezes.
-- **Todas as promessas do README têm teste de integração no Hermes real e passam**, incluindo PII tokenizado em trânsito, comandos, modelo de configuração por profile e modo de falha.
-- Validação do catálogo (`hermes plugins validate`): passa, scan de segurança `safe`, sem imports privados.
-- Self-test com a política de referência (`/motta-guardrails-test baseline`): 100% de detecção nas 6 categorias de ataque e 0% de falso positivo nos controles benignos. É um banco do próprio projeto, gerado por templates — não substitui um benchmark independente; para isso use o Red-Team Bridge com Promptfoo, Garak ou DeepTeam.
+- 13 salvaguardas ativas (Self-Protection, Cost, Secret, PII, Prompt Leak, Injection, Scope v1/v2, Tool Call, Taint, Response, Grounding, Judge), ligadas aos pontos nativos do Hermes. Nenhum middleware de execução: nada roda duas vezes.
+- **Cada promessa do README tem teste de integração no loop real do Hermes**, no CI contra a v0.23.6 e contra `main` (240 testes).
+- Validação do catálogo (`hermes plugins validate`): passa, inclusive o check `desktop surface`; scan de segurança `safe`; sem imports privados.
+- Self-test com a política de referência: 100% de detecção em 8 categorias de ataque e 0% de falso positivo. O banco é do próprio projeto (gerado por templates); para benchmark independente use o Red-Team Bridge (Promptfoo, Garak, DeepTeam) e o drill de injeção ponta a ponta.
+- Cockpit no Hermes Desktop e no dashboard web conferido num `hermes dashboard` real (captura em `docs/screenshots/`). A metade Desktop não pôde ser aberta num Desktop real neste ambiente; foi validada pelo check `desktop surface` e pelos testes da API.
 
 ## Limites conhecidos
 

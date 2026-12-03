@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.1.0 — 2026-12-03
+
+Closes the gaps found comparing against every guardrail, privacy, cost and
+security plugin in the Hermes catalog, and goes further on each.
+
+### Security
+- **Self-Protection** (#31): the agent cannot edit, delete or switch off its own
+  guardrails (file tools, shell/code commands incl. base64-wrapped, plugin
+  disable/config changes); every policy change is logged with old/new hash.
+- **Secret Guard** (#33): 24 credential formats plus high-entropy assignments;
+  blocked in tool calls, masked in provider requests (system prompt included),
+  tool results and answers; stable one-way masks with opt-in restore into local
+  tools; audit fingerprints instead of values.
+- **Taint Guard + human approval** (#35): after untrusted content, risky actions
+  go to Hermes's own approval gate; injected content blocks sending tools;
+  egress check on URLs; approval outcomes in the report.
+- **Tamper-evident audit trail** (#34): hash chain with sequence numbers,
+  optional HMAC key, cross-process locking, `/guardrails verify`, sealed
+  reports, optional external anchoring.
+
+### Privacy
+- PII real values only for local tools; other tools keep tokens and the choice
+  is audited (#32). PII and secrets inside earlier tool-call arguments in the
+  history are tokenised too (leak found and fixed by the new tests).
+
+### Cost (#37)
+- Warnings to the agent at configurable thresholds; ceilings per session, day,
+  month and fleet; usage estimated when providers report none; per-model
+  breakdown and projection (`/guardrails cost`); opt-in OpenRouter pricing.
+
+### Operations
+- **Backtesting** (#39) of a candidate policy on the profile's real history,
+  every phase, both directions, cron breakage flagged.
+- **End-to-end injection drill** (#38): eight scenarios, verdict from what the
+  agent did (held / neutralized / attempted-and-blocked). It uncovered that
+  Hermes's file tools return JSON with numbered lines, which hid line-anchored
+  injection patterns — fixed in the shared detectors.
+- **Cockpit** (#36) in Hermes Desktop (pane, page, status chip, ⌘K, settings
+  page, live updates) and as a web dashboard tab.
+
 ## 1.0.0 — 2026-12-03
 
 First release for the Hermes plugin catalog. The cockpit was rebuilt on
