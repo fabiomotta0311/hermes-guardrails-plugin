@@ -16,6 +16,7 @@ jobs:
   test:
     name: hermes ${{ matrix.hermes }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     continue-on-error: ${{ matrix.hermes == 'main' }}
     strategy:
       fail-fast: false
@@ -45,10 +46,13 @@ jobs:
       - name: Install plugin dependencies and pytest
         run: uv pip install --python hermes-agent/.venv/bin/python pytest "pyyaml>=6.0,<7"
 
+      # Same checks as the catalog gate. Dependencies are installed above, so --install-deps (which
+      # bootstraps a separate isolated Hermes runtime from scratch) is not needed here.
       - name: hermes plugins validate (catalog admission gate)
+        timeout-minutes: 10
         run: |
           export HERMES_HOME="$(mktemp -d)"
-          hermes-agent/.venv/bin/hermes plugins validate . --install-deps
+          hermes-agent/.venv/bin/hermes plugins validate .
 
       - name: Tests
         run: hermes-agent/.venv/bin/python -m pytest -q -p no:cacheprovider
