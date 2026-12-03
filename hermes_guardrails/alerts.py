@@ -78,13 +78,33 @@ def format_payload(record: dict, cfg: dict) -> dict:
     return {k: v for k, v in record.items() if k != "detail"} | {"detail": record.get("detail", {})}
 
 
+def anchor(record: dict, cfg: dict) -> None:
+    """Publish the chain head every ``anchor_every`` entries to ``audit.anchor_webhook`` (opt-in)."""
+    url = cfg.get("anchor_webhook")
+    every = int(cfg.get("anchor_every", 100) or 100)
+    if not url or not record.get("seq") or int(record["seq"]) % every:
+        return
+    if not str(url).startswith("https://"):
+        logger.warning("motta-guardrails: audit.anchor_webhook must be https://; anchor skipped")
+        return
+    body = json.dumps({"plugin": "motta-guardrails", "seq": record["seq"], "hash": record.get("hash"),
+                       "ts": record.get("ts")}).encode("utf-8")
+    _ensure_worker()
+    try:
+        _QUEUE.put_nowait((str(url), body, {"Content-Type": "application/json", "User-Agent": "motta-guardrails"}))
+    except queue.Full:
+        logger.warning("motta-guardrails: alert queue full, dropping anchor")
+
+
 def make_sink(policy_for):
     """Engine sink; ``policy_for(platform)`` returns the effective policy for the record."""
 
     def sink(record: dict) -> None:
+        policy = policy_for(record.get("platform") or None) or {}
+        anchor(record, policy.get("audit") or {})
         if record.get("evaluation"):
             return
-        cfg = (policy_for(record.get("platform") or None) or {}).get("alerts") or {}
+        cfg = policy.get("alerts") or {}
         if not should_alert(record, cfg):
             return
         url = str(cfg["webhook_url"])

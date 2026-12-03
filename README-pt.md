@@ -151,6 +151,7 @@ Cada salvaguarda roda a partir do hook nativo do Hermes dono daquele momento do 
 | `/setup-motta-guardrails` | Setup guiado que grava a política do profile |
 | `/motta-guardrails-test [baseline] [categoria]` | Autoteste adversarial contra a política em vigor |
 | `/guardrails status [plataforma]` | Política efetiva, modo e saúde de cada módulo |
+| `/guardrails verify` | Verifica a cadeia de auditoria à prova de adulteração (entradas editadas, removidas ou reordenadas) |
 | `/guardrails report [dias] [html\|md\|json] [en\|pt]` | Relatório de compliance para o jurídico do cliente |
 | `hermes motta-guardrails test \| report \| status` | O mesmo pelo terminal — agende o autoteste e o relatório mensal no cron |
 

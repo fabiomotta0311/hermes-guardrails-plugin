@@ -151,6 +151,7 @@ Every safeguard runs from the native Hermes hook that owns that moment of the ag
 | `/setup-motta-guardrails` | Guided setup that writes the profile's policy |
 | `/motta-guardrails-test [baseline] [category]` | Adversarial self-test against the live policy |
 | `/guardrails status [platform]` | Effective policy, mode and health of every module |
+| `/guardrails verify` | Verify the tamper-evident audit chain (edited, removed or reordered entries) |
 | `/guardrails report [days] [html\|md\|json] [en\|pt]` | Compliance report for the client's legal/compliance team |
 | `hermes motta-guardrails test \| report \| status` | Same from the shell — schedule the self-test and the monthly report with cron |
 
