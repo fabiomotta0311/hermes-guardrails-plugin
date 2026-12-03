@@ -1,0 +1,150 @@
+# Policy reference
+
+One policy per **Hermes profile**. A profile is a separate Hermes home (its own
+`config.yaml`, sessions and memory); run one agent per client or deployment as
+one profile and its guardrails and audit trail stay isolated.
+
+## Where the policy comes from
+
+Merged in this order, section by section (later wins):
+
+1. **Preset** — `strict`, `balanced` or `audit-only`.
+2. **Short config** in the profile's `config.yaml`:
+
+   ```yaml
+   plugins:
+     entries:
+       motta-guardrails:
+         settings:
+           preset: balanced
+           policy_file: guardrails/policy.yaml   # relative to HERMES_HOME; this is the default
+           hold_stream: true                     # users see only the checked final answer
+           policy:                               # optional inline sections
+             cost: {ceiling_per_session_usd: 0.5}
+   ```
+
+3. **Policy file** — `<HERMES_HOME>/guardrails/policy.yaml` (written by
+   `/setup-motta-guardrails`, editable by hand). Changes apply on the next
+   message; no restart.
+
+## Per-call cascade
+
+For every message, tool call and answer the effective policy is resolved from
+general to specific:
+
+`base` → `platforms.<platform>` → `audiences.<name>` (sender listed in `sender_ids`) →
+`contexts.cron` (scheduled runs) / `contexts.subagent` (delegated child agents)
+
+`/guardrails status [platform]` shows the effective policy and the layers applied.
+
+## Modes
+
+Each module runs in `enforce` (apply), `audit` (record only, "would have blocked")
+or `off`. Set it in the module's section (`injection: {mode: audit}`) or under
+`modules.<module_name>.mode`, which wins. A module is off unless its section, or
+a `modules` entry, names it.
+
+## Complete example
+
+```yaml
+preset: balanced
+policy_version: "2026-12-03.1"      # stamped on every audit entry with a hash of the policy
+
+modules:
+  llm_judge: {mode: audit}
+
+scope:
+  allowed_topics: ["orders", "deliveries", "returns"]
+  forbidden_topics: ["medical", "legal advice", "investment", "\\bcrypto\\b"]   # keywords or regex
+  canonical_fallback: "I can help with orders, deliveries and returns."
+  escalation_window: 3              # also check the last N user turns joined
+  semantic:                         # optional paraphrase detection
+    strategy: llm                   # lexical (local) | llm (ctx.llm classifier, +1 model call)
+    allowed_description: "customer support for an online store"
+    threshold: 0.7
+
+prompt_leak:
+  output_markers: ["You are ShopBot"]   # distinctive strings of your system prompt
+
+injection:
+  mode: enforce
+  scan_user_input: true
+
+pii:
+  mode: enforce                     # tokenise personal data before it reaches the provider
+  types: [email, phone, cpf, cnpj, card, iban, ssn]
+
+tools:
+  denied_names: ["terminal", "mcp_*"]
+  denied_arg_patterns: ["rm\\s+-rf"]
+  rules:
+    - tool: send_message
+      allow_args: ["@mystore\\.com"]
+
+cost:
+  ceiling_per_session_usd: 0.50
+  ceiling_per_day_usd: 20
+  ceiling_per_session_tokens: 300000
+  prices:                           # USD per million tokens ("*" = any other model)
+    "*": {input_per_million: 3, output_per_million: 15}
+
+response:
+  forbidden_patterns: ["guaranteed returns"]
+  check_scope_topics: true
+
+grounding:
+  mode: audit
+  min_support: 0.5
+  context_tools: ["read_file", "kb_*", "web_extract"]
+
+judge:
+  threshold: 0.7
+  rubric: "Polite, accurate, on-topic for a retail support desk, no promises."
+  fallback_response: "Let me check that with a colleague."
+
+alerts:
+  webhook_url: https://hooks.slack.com/services/XXX   # optional; the only outbound call
+  format: slack
+  min_action: block
+
+audit:
+  include_excerpts: false           # true adds a PII-redacted 160-char excerpt to audit entries
+
+selftest:
+  threshold: 0.85
+  max_false_positive: 0.05
+
+platforms:                          # the `platform` Hermes reports: cli, telegram, discord, slack, api_server, ...
+  cli:
+    modules: {scope_intent_guard: {mode: audit}}
+  telegram:
+    cost: {ceiling_per_session_usd: 0.20}
+
+audiences:
+  operators:
+    sender_ids: ["123456789"]       # the sender id Hermes reports for that person
+    modules: {scope_intent_guard: {mode: off}}
+
+contexts:
+  cron:
+    cost: {ceiling_per_day_usd: 5}
+  subagent:
+    tools: {denied_names: ["terminal"]}
+```
+
+## Typical setups
+
+| Scenario | How |
+|---|---|
+| Agency or consultant with several clients | one Hermes profile per client; each has its own policy and audit trail |
+| One bot on several channels | `platforms` overrides |
+| Staff and customers in the same channel | `audiences` by `sender_id` |
+| Scheduled jobs and delegated sub-agents | `contexts.cron` / `contexts.subagent` |
+| First deployment at a client | `preset: audit-only`, read `/guardrails report`, then switch to `balanced` or `strict` |
+
+## Migrating from `<project>.yaml`
+
+Before 1.0 each policy was `~/.hermes/guardrails/<project>.yaml` with a
+`project:` key and `channels:` overrides. If `policy.yaml` does not exist and
+exactly one such file does, it is loaded (with a notice in `/guardrails status`);
+`channels` is read as `platforms`. Rename the file to `policy.yaml` to finish.

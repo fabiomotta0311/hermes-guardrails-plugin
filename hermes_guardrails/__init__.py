@@ -34,11 +34,10 @@ def _pre_llm_call(session_id="", turn_id="", task_id="", user_message="", conver
     event = engine.new_event(
         "input", session_id=session_id, platform=platform, turn_id=turn_id or "", task_id=task_id or "",
         text=user_message if isinstance(user_message, str) else str(user_message or ""),
-        sender_id=sender_id or "", model=model or "", history=list(conversation_history or []),
+        sender_id=sender_id or "", parent_session_id=parent_session_id or "", model=model or "",
+        history=list(conversation_history or []),
     )
     state = event.state
-    state.sender_id = sender_id or state.sender_id
-    state.parent_session_id = parent_session_id or state.parent_session_id
     outcome = engine.run(event)
     state.remember_user_message(event.text)
     if outcome.blocked is not None:
@@ -153,6 +152,10 @@ def register(ctx):
     """Entry point called by Hermes when the plugin is enabled."""
     engine = get_engine()
     engine.ctx = ctx
+    engine.policies.settings_fn = lambda: {
+        key: value for key in ("preset", "policy_file", "policy")
+        if (value := _setting(ctx, key, None)) is not None
+    }
     # hold_stream: the user sees only the checked final answer (Response Guard, Judge, Prompt Leak,
     # Grounding, PII restore), never streamed tokens that a later check would have replaced.
     hold = bool(_setting(ctx, "hold_stream", True))

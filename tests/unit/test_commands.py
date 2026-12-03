@@ -36,7 +36,10 @@ def test_setup_with_arguments_writes_a_policy(monkeypatch):
     assert policy["cost"]["ceiling_per_session_usd"] == 0.5
     assert policy["cost"]["prices"]["*"] == {"input_per_million": 3.0, "output_per_million": 15.0}
     assert policy["judge"]["mode"] == "enforce"
-    assert policy["pii"]["mode"] == "enforce"  # strict preset
+    assert policy["preset"] == "strict" and "pii" not in policy  # the file names the preset ...
+    from hermes_guardrails import get_engine
+
+    assert get_engine().policy_for(None)["pii"]["mode"] == "enforce"  # ... and it expands at resolution
     assert "policy written" in out
 
 
@@ -46,7 +49,7 @@ def test_setup_asks_and_falls_back_to_defaults_when_nobody_answers(monkeypatch):
     out = commands.make_setup_command(ctx)("")
     policy = yaml.safe_load(paths.policy_path().read_text())
     assert len(ctx.asked) == 3
-    assert policy["injection"]["mode"] == "audit"
+    assert policy["preset"] == "audit-only"
     assert policy["cost"]["ceiling_per_session_tokens"] == 200000
     assert "judge" not in policy
     assert "Scope is not restricted yet" in out

@@ -20,3 +20,18 @@ provides_hooks:
   - transform_llm_output
   - post_api_request
   - post_auxiliary_call
+config_schema:
+  preset:
+    type: str
+    description: "Base protection level: strict, balanced or audit-only"
+  policy_file:
+    type: str
+    default: guardrails/policy.yaml
+    description: "Policy file, relative to HERMES_HOME (one policy per Hermes profile)"
+  policy:
+    type: dict
+    description: "Inline policy sections; the policy file overrides them section by section"
+  hold_stream:
+    type: bool
+    default: true
+    description: "Deliver only the checked final answer (no streamed tokens before the output checks)"
