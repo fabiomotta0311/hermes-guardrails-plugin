@@ -102,6 +102,9 @@ judge:
   rubric: "Polite, accurate, on-topic for a retail support desk, no promises."
   fallback_response: "Let me check that with a colleague."
 
+self_protection:                    # always on; `mode: off` is the only way to disable it (and is logged)
+  extra_paths: ["/srv/agent/allowlist.txt"]
+
 alerts:
   webhook_url: https://hooks.slack.com/services/XXX   # optional; the only outbound call
   format: slack

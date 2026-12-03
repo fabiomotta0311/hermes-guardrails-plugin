@@ -116,6 +116,7 @@ Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configu
 |---|---|
 | **Scope & Intent Guard** | Valida se a mensagem do usuário está dentro do roteiro permitido do projeto antes de qualquer chamada ao modelo |
 | **Policy Engine** | Políticas versionadas e isoladas por projeto/cliente — escopo, tom, tópicos proibidos |
+| **Self-Protection** | O agente não consegue editar, apagar nem desligar os próprios guardrails; toda mudança de política fica registrada |
 | **PII Guard** | Detecção e tokenização de dados pessoais em trânsito |
 | **Injection Guard** | Defesa contra prompt injection direta e indireta (via conteúdo de ferramenta) |
 | **Prompt Leak Guard** | Bloqueia tentativas de exfiltrar o system prompt / instruções internas |

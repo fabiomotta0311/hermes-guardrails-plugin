@@ -143,6 +143,7 @@ class ModuleSpec:
     section: str = ""
     default_mode: str = "enforce"
     default_failure_mode: str = "open"
+    always_on: bool = False
     description: str = ""
 
     @classmethod
@@ -154,6 +155,7 @@ class ModuleSpec:
             section=decl.get("section") or "",
             default_mode=decl.get("default_mode", "enforce"),
             default_failure_mode=decl.get("default_failure_mode", "open"),
+            always_on=bool(decl.get("always_on", False)),
             description=decl.get("description", ""),
         )
 
@@ -169,6 +171,18 @@ class Engine:
         self.sinks: list[Callable[[dict], None]] = []
         self.health: dict[str, dict] = {}
         self._health_lock = threading.Lock()
+        self.policies.on_change = self._policy_changed
+
+    def _policy_changed(self, old_hash: str | None, new_hash: str, source: str | None, version: str) -> None:
+        """Policy change log: every change of the effective policy lands in the audit trail."""
+        if old_hash is None:
+            return
+        event = Event(phase="policy", engine=self, state=self.sessions.get("_policy"),
+                      policy={"_meta": {"policy_version": version, "policy_hash": new_hash}})
+        decision = Decision(FLAG, "policy_changed", None, {"from_hash": old_hash, "to_hash": new_hash,
+                                                           "source": (source or "")[-120:]})
+        decision.module = "policy"
+        self.record(event, decision, mode="audit", enforced=False)
 
     # -- configuration --------------------------------------------------------------------------
 
@@ -186,7 +200,7 @@ class Engine:
             return "off"
         section = policy.get(spec.section)
         if section is None:
-            return "off"
+            return spec.default_mode if spec.always_on else "off"
         if not isinstance(section, dict):
             return spec.default_mode
         if section.get("enabled") is False:
@@ -371,7 +385,7 @@ class Engine:
         )
 
     def evaluate(self, text: str, *, phase: str = "input", platform: str | None = None, tool_name: str = "",
-                 session_id: str | None = None, policy: dict | None = None) -> Outcome:
+                 session_id: str | None = None, policy: dict | None = None, args: dict | None = None) -> Outcome:
         """Run one phase on ``text`` outside a live turn (red-team bridge, self-test).
 
         Decisions are audited with ``evaluation: true`` so reports can tell them apart.
@@ -381,7 +395,8 @@ class Engine:
 
         sid = session_id or f"_eval-{uuid.uuid4().hex[:12]}"
         event = self.new_event(phase, session_id=sid, platform=platform, text=text or "", tool_name=tool_name,
-                               turn_id=f"eval-{uuid.uuid4().hex[:8]}", extra={"evaluation": True})
+                               args=dict(args or {}), turn_id=f"eval-{uuid.uuid4().hex[:8]}",
+                               extra={"evaluation": True})
         if policy is not None:
             event.policy = policy_mod.resolve(policy_mod.combine({}, policy), platform)
         outcome = self.run(event)

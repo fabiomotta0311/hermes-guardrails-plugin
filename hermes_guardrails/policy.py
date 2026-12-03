@@ -238,6 +238,8 @@ class PolicyStore:
         self.error: str | None = None
         self.notice: str | None = None
         self.source: str | None = None
+        self.on_change = None  # callback(old_hash, new_hash, source, version) when the effective policy changes
+        self._last_hash: str | None = None
         self._cache_key = None
         self._cached: dict = {}
         self._lock = threading.Lock()
@@ -296,7 +298,14 @@ class PolicyStore:
                 combined = {}
             self.source = str(path) if mtime is not None else None
             self._cache_key, self._cached = key, combined
-            return combined
+            new_hash = policy_hash(combined)
+            old_hash, self._last_hash = self._last_hash, new_hash
+        if self.on_change is not None and old_hash != new_hash:
+            try:
+                self.on_change(old_hash, new_hash, self.source, str(combined.get("policy_version") or ""))
+            except Exception:
+                logger.debug("motta-guardrails: policy change callback failed", exc_info=True)
+        return combined
 
     def fallback_settings(self) -> dict:
         """What is known about failure handling when the policy itself could not be read."""

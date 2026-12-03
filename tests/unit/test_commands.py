@@ -75,7 +75,9 @@ def test_selftest_command_formats_like_the_readme(monkeypatch):
 def test_selftest_reports_drift_and_threshold(monkeypatch):
     engine = _fresh_engine(monkeypatch)
     first = st.run_self_test(engine)          # no policy: nothing blocked
-    assert first["detection_rate"] == 0 and "prompt_leak" in first["below_threshold"]
+    # only the always-on self-protection detects anything without a policy
+    assert first["categories"]["prompt_leak"]["rate"] == 0 and "prompt_leak" in first["below_threshold"]
+    assert first["categories"]["self_protection"]["rate"] == 1
     commands.make_setup_command(FakeCtx())("preset=balanced")
     second = st.run_self_test(engine)
     assert second["drift"]["per_category"]["prompt_leak"] > 0.5
