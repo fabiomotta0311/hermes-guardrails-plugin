@@ -1,230 +1,87 @@
-[🇧🇷 Português](#português) | 🇺🇸 English
-
 # Technical Disclosure
 
-This document states, in plain language, exactly what Motta Guardrails sees,
-accesses, and stores. It exists to let a reviewer (catalog maintainer,
-client compliance team, or a project's own engineers) make a decision
-without having to read the source first. No marketing language — if a claim
-below is wrong, it is a bug in this document, file an issue.
+This describes the source at this repository revision. It is not a security certification. The prototype has not been validated against representative production traffic or every Hermes execution mode.
 
-## What the plugin sees
+## Data visible to the plugin
 
-Motta Guardrails registers hooks and middleware on the following Hermes
-lifecycle points: `pre_llm_call`, `post_llm_call`, `llm_request`,
-`llm_execution`, `pre_tool_call`, `post_tool_call`, `tool_request`,
-`tool_execution`.
+The entry point registers four hooks (`pre_llm_call`, `post_llm_call`, `pre_tool_call`, `post_tool_call`) and four middleware handlers (`llm_request`, `llm_execution`, `tool_request`, `tool_execution`). Hermes passes each handler the payload for its lifecycle point. Depending on that point, this may include user text, model responses, tool names/arguments/results, session or project identifiers, model names and retrieved context. There is no dispatcher-level field redaction. Individual modules consume different subsets.
 
-Because every module is wired through this dispatcher, **every module that
-is enabled sees**:
+## Local reads and writes
 
-- Every user message sent to the agent, before the LLM is called.
-- Every assistant response produced by the LLM, before it reaches the user.
-- Every tool call the agent makes — the tool name and its arguments — before
-  the tool executes.
-- Every tool result — what the tool returned — before that result goes back
-  to the LLM or the user.
+The policy loader reads YAML files under `$HERMES_HOME/guardrails/`, or `~/.hermes/guardrails/` when `HERMES_HOME` is unset. Modules may write audit JSONL, an SQLite cost counter, self-test history, OpenTelemetry fallback JSONL and generated HTML reports. Paths are not fully consistent: several modules honor `HERMES_HOME`, while others use the user's home directory directly. The files rely on normal host filesystem permissions; this plugin does not encrypt them or enforce retention.
 
-There is no partial subscription model in v1: a module that is enabled for
-a project and declares a hook/middleware for one of the points above
-receives the full payload for that point (session id, message/response
-text, model name, tool name/args/result, depending on the hook), not a
-redacted or sampled version of it. If you enable Motta Guardrails for a
-project, every message, response, and tool call in that project passes
-through whichever modules you turned on.
+**Audit data can contain raw or derived user/model content. Do not assume logs are prompt-free or safe to share.** Source examples include:
 
-## What gets written to disk
+- `scope_intent_guard.py`: up to 500 characters of a matched user message (`message_excerpt`).
+- `grounding_check.py`: unsupported response sentences (`unsupported_sentences`).
+- `response_guard.py`: original response preview (up to 200 characters) and replacement text.
+- `llm_judge.py`: response preview (up to 200 characters) and judge reason.
+- `redteam_bridge.py`: full prompt when its limited probe returns a block.
 
-- **Cost Circuit Breaker** and **Adversarial Self-Test** write local state
-  files under `~/.hermes/guardrails/` (spend counters and self-test run
-  history, respectively). These files live on the machine running Hermes;
-  nothing is uploaded anywhere by these modules.
-- Per the module contract (`docs/module-contract.md`), any module that
-  blocks or rewrites a request is expected to write an audit log entry
-  (JSON line) to `~/.hermes/guardrails/audit/<project>.jsonl`.
-- Policies are read from `~/.hermes/guardrails/<project>.yaml` (see
-  `hermes_guardrails/policy.py`). Nothing in this plugin encrypts or
-  restricts access to these files beyond normal filesystem permissions on
-  the host running Hermes.
+Other records include policy outcomes, rule names, scores, tool/policy metadata and cost state. The compliance exporter reads audit files and produces a local HTML report; that report can include data present in the source logs.
 
-## What the audit log is documented to contain — and what that means for you
+The code also reads environment variables including `HERMES_HOME` and project/plugin flags. The injection guard inspects local plugin manifests/registries on disk as a best-effort integration hint. It does not obtain secrets through a Hermes credential route or read a dedicated API key for an external service.
 
-The audit log is **documented** to contain policy decisions and rule names
-(e.g. "blocked — rule: out-of-scope-medical") and **not** raw prompt
-content or secrets. That is the intended design, described in the module
-contract and the README. **This disclosure cannot verify that every module
-actually honors that design** — this document was written from this
-isolated worktree, without running every module's code against real
-traffic or reading every module file's audit-writing logic line by line.
-Treat "audit logs don't contain raw prompt content" as a requirement each
-module must honor, not as a verified fact about this codebase as it
-stands. If you are evaluating this plugin for a project with sensitive
-data, read the audit-writing code of every module you enable before
-trusting that the log is safe to share with a third party (e.g. a client's
-compliance team), and open an issue if you find one that writes raw
-content.
+## Network
 
-## Network calls
+No outbound HTTP client or network request path was identified in the plugin source at this revision. The observability bridge may add events to an already active in-process OpenTelemetry span when the optional API is installed; otherwise it writes a local JSONL file. It does not configure a telemetry exporter. The judge and embedding hooks are not live external services: current implementations use local heuristics/placeholders. This is based on source inspection, not packet-level runtime tracing of every host environment.
 
-**No module in this v1 makes an outbound network call on its own.** The
-one exception is explicit, per-project user configuration: if you
-configure an external LLM-as-judge or embedding provider (for modules such
-as `LLM-as-Judge` or `Grounding / Faithfulness Check`), that module will
-call the provider you configured, with whatever payload that integration
-sends it.
+## Limitations and safety
 
-Be aware that, as of this writing, several of the modules that would call
-an external provider (judge scoring, embedding-based grounding checks) are
-documented elsewhere in this repository as **stub / placeholder
-implementations** — they may not yet perform a live call even when
-configured to. Do not assume a module labelled "LLM-as-Judge" or
-"Grounding Check" is actually reaching an external API in this version;
-confirm against that module's own file and tests before relying on it.
+- Pattern matching and word-overlap scores are heuristics; they can miss attacks and produce false positives.
+- The default adversarial self-test target is a stub. Its output is not a live efficacy measurement.
+- The judge is a local stub/heuristic, not an independent LLM evaluation.
+- The embedding-named scope implementation uses Jaccard token overlap, not vector embeddings.
+- Tool-call policy checks run at plugin middleware boundaries; this repository does not prove that denied operations are prevented at the actual side-effect executor in every Hermes failure mode.
+- Response checks run per LLM call; they cannot undo text already streamed and are not a guaranteed check of the final user-visible turn.
+- Cost figures are approximate. Session totals are process-local and daily totals use local SQLite; this is not a billing or multi-process accounting guarantee.
+- Integration detection and retrieval-context kwargs are marked best-effort/unverified in module source.
 
-## Summary table
+## Verification scope
 
-| Question | Answer |
-|---|---|
-| Does it see every user message? | Yes, for any enabled module with a hook on `pre_llm_call`/`llm_request`. |
-| Does it see every assistant response? | Yes, for any enabled module with a hook on `post_llm_call`/`llm_execution`. |
-| Does it see every tool call and result? | Yes, for any enabled module with a hook on `pre_tool_call`/`post_tool_call`/`tool_request`/`tool_execution`. |
-| Does it write files to disk? | Yes — policy YAML (read), audit JSONL (write), and state files for Cost Circuit Breaker / Adversarial Self-Test, all under `~/.hermes/guardrails/`. |
-| Does it phone home / call external services by default? | No. Only if you explicitly configure an external judge/embedding provider for a specific module. |
-| Are those external-provider integrations fully live today? | Partially — some are documented stubs. Verify per module before relying on them. |
-| Is "no raw prompt content in audit logs" independently verified for every module? | No — it's the documented design, not something this disclosure confirms by inspection of every module's code. |
-
-## Open verification items
-
-These are not resolved by this document and must be checked before real
-catalog submission or production use:
-
-1. Run `hermes plugins doctor . --ci` and `hermes plugins validate . --json`
-   against this repository and confirm they pass — not done as part of
-   writing this disclosure.
-2. Review the actual audit-log-writing code in every module file under
-   `hermes_guardrails/modules/` to confirm none of them write raw prompt
-   content, response content, or secrets to
-   `~/.hermes/guardrails/audit/<project>.jsonl`.
-3. Confirm, module by module, which external-provider integrations
-   (LLM-as-judge, embedding/grounding) are live calls versus stubs, and
-   update this document and the module's own docs accordingly when that
-   changes.
+The repository tests cover plugin module discovery/registration and basic policy-loading/channel-override behavior. Hermes validation/doctor commands check loading and capability declarations. None of these checks establish security efficacy, complete privacy redaction, or production readiness.
 
 ---
 
-## Português
-
 # Disclosure Técnico
 
-Este documento descreve, em linguagem direta, o que o Motta Guardrails vê,
-acessa e armazena. Existe para permitir que um revisor (mantenedor do
-catálogo, equipe de compliance de um cliente, ou os próprios engenheiros do
-projeto) tome uma decisão sem precisar ler o código-fonte primeiro. Sem
-linguagem de marketing — se alguma afirmação abaixo estiver errada, é um bug
-deste documento, abra uma issue.
+Este documento descreve o código-fonte desta revisão. Não é certificação de segurança. O protótipo não foi validado com tráfego representativo de produção nem em todos os modos de execução do Hermes.
 
-## O que o plugin vê
+## Dados visíveis ao plugin
 
-O Motta Guardrails registra hooks e middleware nos seguintes pontos do
-ciclo de vida do Hermes: `pre_llm_call`, `post_llm_call`, `llm_request`,
-`llm_execution`, `pre_tool_call`, `post_tool_call`, `tool_request`,
-`tool_execution`.
+O ponto de entrada registra quatro hooks (`pre_llm_call`, `post_llm_call`, `pre_tool_call`, `post_tool_call`) e quatro middleware (`llm_request`, `llm_execution`, `tool_request`, `tool_execution`). O Hermes entrega a cada handler o payload daquele ponto do ciclo de vida. Conforme o ponto, isso pode incluir texto do usuário, respostas do modelo, nomes/argumentos/resultados de tools, identificadores de sessão/projeto, nome do modelo e contexto recuperado. O dispatcher não redige campos; cada módulo consome subconjuntos diferentes.
 
-Como todo módulo passa por esse dispatcher, **qualquer módulo habilitado
-vê**:
+## Leituras e gravações locais
 
-- Toda mensagem do usuário enviada ao agente, antes da chamada ao LLM.
-- Toda resposta do assistente produzida pelo LLM, antes de chegar ao
-  usuário.
-- Toda chamada de tool feita pelo agente — nome e argumentos — antes da
-  tool executar.
-- Todo resultado de tool — o que a tool retornou — antes de voltar ao LLM
-  ou ao usuário.
+O loader lê políticas YAML sob `$HERMES_HOME/guardrails/` ou `~/.hermes/guardrails/` quando `HERMES_HOME` não está definido. Módulos podem gravar JSONL de auditoria, contador SQLite de custo, histórico de autoteste, fallback JSONL do OpenTelemetry e relatórios HTML. Os caminhos não são totalmente consistentes: alguns módulos respeitam `HERMES_HOME`, outros usam diretamente a pasta home do usuário. Os arquivos dependem das permissões normais do sistema; o plugin não os criptografa nem aplica retenção.
 
-Não há modelo de assinatura parcial na v1: um módulo habilitado para um
-projeto que declara um hook/middleware em um dos pontos acima recebe o
-payload completo daquele ponto (session id, texto da mensagem/resposta,
-nome do modelo, nome/args/resultado da tool, dependendo do hook), não uma
-versão redigida ou amostrada. Se você habilitar o Motta Guardrails em um
-projeto, toda mensagem, resposta e chamada de tool daquele projeto passa
-pelos módulos que você ativou.
+**Os logs de auditoria podem conter conteúdo bruto ou derivado do usuário/modelo. Não presuma que estão livres de prompts nem que podem ser compartilhados com segurança.** Exemplos identificados no código:
 
-## O que é gravado em disco
+- `scope_intent_guard.py`: até 500 caracteres de mensagem que corresponde a tópico proibido (`message_excerpt`).
+- `grounding_check.py`: sentenças da resposta classificadas como sem suporte (`unsupported_sentences`).
+- `response_guard.py`: trecho da resposta original (até 200 caracteres) e texto substituto.
+- `llm_judge.py`: trecho da resposta (até 200 caracteres) e justificativa do juiz.
+- `redteam_bridge.py`: prompt completo quando sua verificação limitada acusa bloqueio.
 
-- **Cost Circuit Breaker** e **Adversarial Self-Test** gravam arquivos de
-  estado locais em `~/.hermes/guardrails/` (contadores de gasto e
-  histórico de execuções do self-test, respectivamente). Esses arquivos
-  vivem na máquina que executa o Hermes; nada é enviado para fora por
-  esses módulos.
-- Conforme o contrato de módulo (`docs/module-contract.md`), qualquer
-  módulo que bloqueia ou reescreve uma requisição deve gravar uma entrada
-  de log de auditoria (linha JSON) em
-  `~/.hermes/guardrails/audit/<project>.jsonl`.
-- Políticas são lidas de `~/.hermes/guardrails/<project>.yaml` (ver
-  `hermes_guardrails/policy.py`). Nada neste plugin criptografa ou
-  restringe acesso a esses arquivos além das permissões normais do sistema
-  de arquivos na máquina que executa o Hermes.
+Outros registros contêm decisões de política, nomes de regra, scores, metadados de tools/política e estado de custo. O exportador lê os logs e gera relatório HTML local, que pode incluir dados já presentes nos logs.
 
-## O que o log de auditoria está documentado para conter — e o que isso significa
+O código também lê variáveis de ambiente como `HERMES_HOME` e flags de projeto/plugin. O injection guard inspeciona manifests/registros locais de plugins como indicação best-effort de integração. Não obtém segredos por rota de credenciais do Hermes nem lê uma chave dedicada para serviço externo.
 
-O log de auditoria está **documentado** para conter decisões de política e
-nomes de regra (ex.: "blocked — rule: out-of-scope-medical") e **não**
-conteúdo bruto de prompt ou segredos. Esse é o design pretendido, descrito
-no contrato de módulo e no README. **Este disclosure não consegue verificar
-se todo módulo realmente respeita esse design** — este documento foi
-escrito a partir deste worktree isolado, sem executar o código de cada
-módulo contra tráfego real ou ler linha a linha a lógica de escrita de
-auditoria de cada arquivo de módulo. Trate "logs de auditoria não contêm
-conteúdo bruto de prompt" como um requisito que cada módulo deve respeitar,
-não como um fato verificado sobre este código no estado atual. Se você está
-avaliando este plugin para um projeto com dados sensíveis, leia o código de
-escrita de auditoria de cada módulo que habilitar antes de confiar que o
-log é seguro para compartilhar com terceiros (ex.: equipe de compliance de
-um cliente), e abra uma issue se encontrar algum que grave conteúdo bruto.
+## Rede
 
-## Chamadas de rede
+Não foi identificado cliente HTTP nem caminho de requisição de rede de saída no código-fonte nesta revisão. A ponte de observabilidade pode adicionar eventos a um span OpenTelemetry já ativo no processo, se a API opcional estiver instalada; caso contrário, grava JSONL local. Não configura exporter. O juiz e as funções de embedding não são serviços externos ativos: as implementações atuais usam heurísticas/placeholders locais. Esta afirmação vem da inspeção de código, não de rastreamento de pacotes em todo ambiente hospedeiro.
 
-**Nenhum módulo nesta v1 faz chamada de rede de saída por conta própria.**
-A única exceção é configuração explícita por projeto, feita pelo usuário:
-se você configurar um provedor externo de LLM-as-judge ou embedding (para
-módulos como `LLM-as-Judge` ou `Grounding / Faithfulness Check`), esse
-módulo vai chamar o provedor que você configurou, com o payload que essa
-integração enviar.
+## Limitações e segurança
 
-Esteja ciente de que, no momento da escrita, vários dos módulos que
-chamariam um provedor externo (scoring de judge, checagem de grounding
-baseada em embedding) estão documentados em outras partes deste
-repositório como **implementações stub / placeholder** — podem ainda não
-realizar uma chamada real mesmo quando configurados para isso. Não assuma
-que um módulo chamado "LLM-as-Judge" ou "Grounding Check" está de fato
-alcançando uma API externa nesta versão; confirme no próprio arquivo e nos
-testes daquele módulo antes de confiar nisso.
+- Correspondência de padrões e sobreposição de palavras são heurísticas, sujeitas a falsos positivos e negativos.
+- O alvo padrão do autoteste adversarial é stub; a saída não mede eficácia real.
+- O juiz é stub/heurística local, não uma avaliação independente por LLM.
+- O módulo chamado embedding usa sobreposição Jaccard de tokens, não embeddings vetoriais.
+- As verificações de tool ocorrem na fronteira do middleware; o repositório não prova que uma operação negada é impedida no executor do efeito colateral em todos os modos de falha do Hermes.
+- A verificação de resposta ocorre por chamada LLM; não desfaz texto já transmitido em streaming e não garante inspeção da resposta final visível ao usuário.
+- Custos são aproximados. Totais de sessão são locais ao processo; totais diários usam SQLite local. Não é garantia de faturamento ou contabilidade multiprocesso.
+- Detecção de integrações e kwargs de contexto recuperado são marcados no código como best-effort/não verificados.
 
-## Tabela-resumo
+## Escopo de validação
 
-| Pergunta | Resposta |
-|---|---|
-| Vê toda mensagem do usuário? | Sim, para qualquer módulo habilitado com hook em `pre_llm_call`/`llm_request`. |
-| Vê toda resposta do assistente? | Sim, para qualquer módulo habilitado com hook em `post_llm_call`/`llm_execution`. |
-| Vê toda chamada e resultado de tool? | Sim, para qualquer módulo habilitado com hook em `pre_tool_call`/`post_tool_call`/`tool_request`/`tool_execution`. |
-| Grava arquivos em disco? | Sim — YAML de política (leitura), JSONL de auditoria (escrita), e arquivos de estado do Cost Circuit Breaker / Adversarial Self-Test, todos sob `~/.hermes/guardrails/`. |
-| Faz chamadas externas por padrão? | Não. Somente se você configurar explicitamente um provedor externo de judge/embedding para um módulo específico. |
-| Essas integrações com provedor externo já estão realmente ativas hoje? | Parcialmente — algumas são stubs documentados. Verifique módulo por módulo antes de confiar. |
-| "Sem conteúdo bruto de prompt nos logs de auditoria" está verificado de forma independente para todo módulo? | Não — é o design documentado, não algo que este disclosure confirma por inspeção do código de cada módulo. |
-
-## Itens abertos de verificação
-
-Não resolvidos por este documento; precisam ser checados antes da
-submissão real ao catálogo ou uso em produção:
-
-1. Executar `hermes plugins doctor . --ci` e
-   `hermes plugins validate . --json` contra este repositório e confirmar
-   que passam — não feito como parte da escrita deste disclosure.
-2. Revisar o código real de escrita de log de auditoria em cada arquivo de
-   módulo sob `hermes_guardrails/modules/` para confirmar que nenhum grava
-   conteúdo bruto de prompt, de resposta, ou segredos em
-   `~/.hermes/guardrails/audit/<project>.jsonl`.
-3. Confirmar, módulo por módulo, quais integrações com provedor externo
-   (LLM-as-judge, embedding/grounding) são chamadas reais versus stubs, e
-   atualizar este documento e a documentação do respectivo módulo quando
-   isso mudar.
+Os testes do repositório cobrem descoberta/registro de módulos e comportamentos básicos de leitura de política/override por canal. Os comandos de validação/doctor do Hermes verificam carregamento e declarações de capacidades. Nenhuma dessas verificações prova eficácia de segurança, redaction completa de privacidade ou prontidão para produção.

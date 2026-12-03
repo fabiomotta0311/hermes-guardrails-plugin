@@ -1,18 +1,29 @@
-# Status
+# Project status
 
-Este documento descreve o estado real do projeto agora. O `README.md`/`README-pt.md` descrevem o produto final — o que o Motta Guardrails **vai ser**. Este arquivo descreve o que **já existe** no repositório, sem embelezar.
+The project is an experimental Hermes plugin prototype. It is not yet a production security product or approved Plugin Catalog entry.
 
-## O que existe hoje
+## Verified repository state
 
-- Repositório público, licença MIT.
-- README bilíngue (inglês principal, português secundário) descrevendo a visão completa do produto.
-- 19 issues abertas no GitHub cobrindo o roadmap de construção: scaffold do plugin, schema de política, os 14 módulos do cockpit, bridge de observabilidade, e preparação para submissão ao catálogo Hermes.
-- Nenhum código de plugin executável ainda. Nenhuma das 19 issues foi implementada.
+- Public GitHub repository, MIT license.
+- All 19 original roadmap issues are closed; issue closure records the project implementation work, not production readiness or independent security assurance.
+- The plugin currently has a root `__init__.py`, `plugin.yaml`, and Python implementation under `hermes_guardrails/`.
+- `hermes plugins validate . --json` and `hermes plugins doctor . --ci` passed locally on Hermes v0.23.5 during review of commit `21e9ca337cc2d15dc5c3c5bf491f9b661d45c678`.
+- This checkout adds a small standard-library `unittest` suite and GitHub Actions workflow for tests. The tests cover discovery/registration and basic policy behavior only.
+- No catalog approval or release is claimed here.
 
-## Como este projeto é construído
+## Important functional limitations
 
-Todas as 19 issues são tarefas de construção independentes, não etapas com gate de teste entre si. A integração e o teste de ponta a ponta acontecem **uma única vez, no final, quando todas as issues estiverem implementadas** — não a cada issue fechada. Isso é intencional: este é um projeto novo, sem usuário em produção, então não há custo de regressão a proteger issue por issue. Testar cada módulo isoladamente antes da integração completa seria tempo de desenvolvimento gasto duas vezes.
+- The README describes only implemented prototype behavior. There are no `/setup-motta-guardrails` or `/motta-guardrails-test` Hermes commands registered.
+- Self-test default target, judge and embedding paths include stubs/heuristics; their output does not establish real guardrail effectiveness.
+- Some integration detection, context argument names, cost accounting and enforcement guarantees are best-effort or explicitly unverified in source.
+- Audit records can contain message/response text. See [`docs/disclosure.md`](docs/disclosure.md) before using the plugin with sensitive data.
 
-## Como acompanhar o progresso real
+## Validation
 
-O roadmap público em [issues](https://github.com/fabiomotta0311/hermes-guardrails-plugin/issues) é a fonte de verdade sobre o que falta construir. Issue fechada = tarefa implementada. Repositório sem release = produto ainda não testado ponta a ponta.
+```bash
+python -m unittest discover -s tests -v
+hermes plugins validate . --json
+hermes plugins doctor . --ci
+```
+
+The Hermes commands need an installed Hermes Agent. Passing these checks proves loadability and registration, not security efficacy or production readiness. Catalog submission requires a separate reviewed pull request to `NousResearch/hermes-agent` pinning an exact commit SHA.
