@@ -25,8 +25,13 @@ jobs:
         hermes: ["v0.23.6", "main"]
     env:
       HERMES_SRC: ${{ github.workspace }}/hermes-agent
+      PY: ${{ github.workspace }}/hermes-agent/.venv/bin/python
     steps:
+      # Plugin and Hermes side by side: the plugin directory must contain only the plugin,
+      # or the catalog security scan would walk the whole Hermes tree.
       - uses: actions/checkout@v4
+        with:
+          path: plugin
 
       - name: Check out Hermes Agent ${{ matrix.hermes }}
         uses: actions/checkout@v4
@@ -44,17 +49,15 @@ jobs:
         run: uv sync --frozen --python 3.14
 
       - name: Install plugin dependencies and pytest
-        run: uv pip install --python hermes-agent/.venv/bin/python pytest "pyyaml>=6.0,<7"
+        run: uv pip install --python "$PY" pytest "pyyaml>=6.0,<7"
 
       # The catalog gate's checks (manifest, capability probe, declared hooks, security scan,
-      # core-override rules) via Hermes's own validator, without the `hermes` launcher
-      # bootstrapping its isolated package-manager runtime from a cold cache.
-      # Non-blocking for now: on a cold runner Hermes's capability probe can stall while it
-      # prepares its package-manager runtime. The same checks are run locally before each release.
+      # core-override rules) through Hermes's own validator.
       - name: Catalog admission checks (hermes plugins validate)
-        timeout-minutes: 8
-        continue-on-error: true
-        run: hermes-agent/.venv/bin/python -u -X faulthandler .github/scripts/validate_plugin.py
+        timeout-minutes: 5
+        working-directory: plugin
+        run: $PY -u .github/scripts/validate_plugin.py
 
       - name: Tests
-        run: hermes-agent/.venv/bin/python -m pytest -q -p no:cacheprovider
+        working-directory: plugin
+        run: $PY -m pytest -q -p no:cacheprovider
