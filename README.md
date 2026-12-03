@@ -116,6 +116,7 @@ Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (8
 |---|---|
 | **Scope & Intent Guard** | Validates whether the message is within the project's allowed scope before any call to the model |
 | **Policy Engine** | Versioned policies, isolated per project/client |
+| **Self-Protection** | The agent cannot edit, delete or switch off its own guardrails; every policy change is logged |
 | **PII Guard** | Detection and tokenization of personal data in transit |
 | **Injection Guard** | Defense against direct and indirect prompt injection |
 | **Prompt Leak Guard** | Blocks attempts to exfiltrate the system prompt |
