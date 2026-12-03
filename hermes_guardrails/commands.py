@@ -202,6 +202,23 @@ def status_text(platform: str | None = None, sender_id: str | None = None) -> st
     return "\n".join(lines)
 
 
+def verify_text() -> str:
+    from hermes_guardrails import audit
+
+    r = audit.verify()
+    mode = "HMAC-SHA-256 (keyed)" if r["keyed"] else "SHA-256 (set MOTTA_GUARDRAILS_AUDIT_KEY for a keyed chain)"
+    if r["ok"]:
+        lines = [f"Audit trail intact: {r['entries']} chained entries, head #{r['head']['seq']} {r['head']['hash'][:16]} [{mode}]"]
+    else:
+        lines = [f"AUDIT TRAIL BROKEN: {len(r['problems'])} problem(s) [{mode}]"]
+        lines += [f"  {p.get('file')}:{p.get('line')} seq={p.get('seq', '-')} - {p['problem']}" for p in r["problems"][:10]]
+    if r["legacy"]:
+        lines.append(f"  {r['legacy']} entries from before the chain was introduced (not verifiable).")
+    if r["unverifiable_without_key"]:
+        lines.append(f"  {r['unverifiable_without_key']} keyed entries could not be checked: the audit key is not available.")
+    return "\n".join(lines)
+
+
 def guardrails_command(raw_args: str = "", **_context) -> str:
     from hermes_guardrails import get_engine
     from hermes_guardrails.modules import compliance_report_exporter as rep
@@ -219,13 +236,15 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
         totals = rep.build(days)["totals"]
         return (f"Compliance report for the last {days} day(s): {totals['enforced']} interceptions enforced, "
                 f"{totals['audit_only']} recorded in audit mode, {totals['errors']} errors.\nSaved to {path}")
+    if sub == "verify":
+        return verify_text()
     if sub == "policy":
         path = paths.policy_path()
         return path.read_text(encoding="utf-8") if path.exists() else f"No policy file at {path}."
     if sub == "reload":
         get_engine().policies.invalidate()
         return status_text()
-    return "Usage: /guardrails status [platform] | report [days] [html|md|json] [en|pt] | policy | reload"
+    return "Usage: /guardrails status [platform] | verify | report [days] [html|md|json] [en|pt] | policy | reload"
 
 
 # -- CLI ------------------------------------------------------------------------------------------
@@ -240,6 +259,7 @@ def cli_setup(parser) -> None:
     report.add_argument("--format", choices=["html", "md", "json"], default="html")
     report.add_argument("--lang", choices=["en", "pt"], default="en")
     sub.add_parser("status", help="show the effective policy and module health")
+    sub.add_parser("verify", help="verify the tamper-evident audit chain (exit 1 when broken)")
 
 
 def cli_handler(args) -> int:
@@ -255,6 +275,11 @@ def cli_handler(args) -> int:
 
         print(rep.generate_report(days=args.days, fmt=args.format, lang=args.lang))
         return 0
+    if cmd == "verify":
+        from hermes_guardrails import audit
+
+        print(verify_text())
+        return 0 if audit.verify()["ok"] else 1
     print(status_text())
     return 0
 
@@ -268,6 +293,6 @@ def register(ctx) -> None:
                          args_hint="[baseline] [category ...]")
     ctx.register_command("guardrails", guardrails_command,
                          description="Guardrails status, compliance report, policy",
-                         args_hint="status [platform] | report [days] [html|md|json] [en|pt] | policy | reload")
+                         args_hint="status [platform] | verify | report [days] [html|md|json] [en|pt] | policy | reload")
     ctx.register_cli_command("motta-guardrails", "Motta Guardrails: self-test, compliance report, status",
                              cli_setup, cli_handler)

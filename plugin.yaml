@@ -20,6 +20,8 @@ provides_hooks:
   - transform_llm_output
   - post_api_request
   - post_auxiliary_call
+optional_env:
+  - MOTTA_GUARDRAILS_AUDIT_KEY
 config_schema:
   preset:
     type: str

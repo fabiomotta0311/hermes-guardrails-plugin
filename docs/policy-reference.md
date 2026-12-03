@@ -115,6 +115,8 @@ alerts:
   min_action: block
 
 audit:
+  anchor_webhook: https://anchor.example/motta   # optional: publish the chain head every N entries
+  anchor_every: 100
   include_excerpts: false           # true adds a PII-redacted 160-char excerpt to audit entries
 
 selftest:

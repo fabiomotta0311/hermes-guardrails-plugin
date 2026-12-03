@@ -48,6 +48,9 @@ LABELS = {
         "policies": "Policy versions in force", "version": "Version", "hash": "Fingerprint",
         "coverage": "Framework coverage", "rail": "NeMo Guardrails rail", "owasp": "OWASP LLM Top 10",
         "none": "No guardrail events in this period.",
+        "integrity": "Audit trail integrity",
+        "chain_ok": "Verified: {n} chained entries ({mode}), head #{seq} {h}. This fingerprint pins the trail as of this report.",
+        "chain_bad": "BROKEN: {file} line {line}: {problem}.",
         "availability": "Safeguard availability", "blocked_safe": "Failed safe (blocked)",
         "bypassed": "Let through (fail-open)", "all_up": "All safeguards ran without errors in this period.",
         "note": "Counts come from the plugin's append-only audit trail. Entries contain decisions and "
@@ -62,6 +65,9 @@ LABELS = {
         "policies": "Versões de política em vigor", "version": "Versão", "hash": "Impressão digital",
         "coverage": "Cobertura de frameworks", "rail": "Trilho NeMo Guardrails", "owasp": "OWASP LLM Top 10",
         "none": "Nenhum evento de guardrail no período.",
+        "integrity": "Integridade da trilha de auditoria",
+        "chain_ok": "Verificada: {n} entradas encadeadas ({mode}), cabeça #{seq} {h}. Esta impressão digital fixa o estado da trilha na data deste relatório.",
+        "chain_bad": "VIOLADA: {file} linha {line}: {problem}.",
         "availability": "Disponibilidade das salvaguardas", "blocked_safe": "Falha segura (bloqueado)",
         "bypassed": "Deixado passar (fail-open)", "all_up": "Todas as salvaguardas rodaram sem erros no período.",
         "note": "As contagens vêm da trilha de auditoria append-only do plugin. As entradas contêm decisões e "
@@ -129,9 +135,27 @@ def build(days: int | None = 30, start: datetime | None = None, end: datetime | 
         "policies": [{"version": v, "hash": h, "events": d["count"]} for (v, h), d in policies.items()],
         "errors_by_module": dict(Counter(e.get("module") for e in errors)),
         "availability": sorted(availability.values(), key=lambda r: -r["errors"]),
+        "integrity": _integrity(),
         "coverage": [{"module": m, "rail": COVERAGE[m][0], "owasp": COVERAGE[m][1]} for m in modules_seen
                      if m in COVERAGE],
     }
+
+
+def _integrity() -> dict:
+    result = audit.verify()
+    return {"ok": result["ok"], "entries": result["entries"], "legacy": result["legacy"],
+            "head_seq": result["head"]["seq"], "head_hash": result["head"]["hash"], "keyed": result["keyed"],
+            "problems": result["problems"][:5]}
+
+
+def _integrity_line(report: dict, L: dict) -> str:
+    i = report["integrity"]
+    if i["ok"]:
+        return L["chain_ok"].format(n=i["entries"], seq=i["head_seq"], h=i["head_hash"][:16],
+                                    mode="HMAC-SHA-256" if i["keyed"] else "SHA-256")
+    first = i["problems"][0] if i["problems"] else {}
+    return L["chain_bad"].format(file=first.get("file", "?"), line=first.get("line", "?"),
+                                 problem=first.get("problem", "?"))
 
 
 def _day(ts: str | None) -> str:
@@ -160,6 +184,7 @@ def render_markdown(report: dict, lang: str = "en") -> str:
     if report["platforms"]:
         lines += ["", f"## {L['by_platform']}", "", f"| {L['channel']} | {L['count']} |", "|---|---|"]
         lines += [f"| {p} | {n} |" for p, n in report["platforms"].items()]
+    lines += ["", f"## {L['integrity']}", "", _integrity_line(report, L), ""]
     lines += ["", f"## {L['availability']}", ""]
     if report["availability"]:
         lines += [f"| {L['safeguard']} | {L['errors']} | {L['blocked_safe']} | {L['bypassed']} | {L['first']} | {L['last']} |",
@@ -204,6 +229,8 @@ def render_html(report: dict, lang: str = "en") -> str:
     if report["platforms"]:
         sections += [f"<h2>{e(L['by_platform'])}</h2>",
                      table([L["channel"], L["count"]], [[e(p), str(n)] for p, n in report["platforms"].items()])]
+    ok = report["integrity"]["ok"]
+    sections.append(f"<h2>{e(L['integrity'])}</h2><p class='{'ok' if ok else 'bad'}'>{e(_integrity_line(report, L))}</p>")
     sections.append(f"<h2>{e(L['availability'])}</h2>")
     if report["availability"]:
         sections.append(table([L["safeguard"], L["errors"], L["blocked_safe"], L["bypassed"], L["first"], L["last"]],
@@ -224,7 +251,8 @@ def render_html(report: dict, lang: str = "en") -> str:
              "table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border:1px solid #d9e2ec;"
              "padding:.45rem .6rem;text-align:left}th{background:#f0f4f8}.cards{display:flex;gap:1rem;margin:1rem 0}"
              ".card{flex:1;border:1px solid #d9e2ec;border-radius:8px;padding:1rem}.n{font-size:2rem;font-weight:700}"
-             ".note{color:#52606d;font-size:.85rem;margin-top:2rem}code{font-size:.85rem}")
+             ".note{color:#52606d;font-size:.85rem;margin-top:2rem}code{font-size:.85rem}"
+             ".ok{color:#0b6b3a;font-weight:600}.bad{color:#b42318;font-weight:700}")
     return (f"<!DOCTYPE html><html lang='{e(lang)}'><head><meta charset='utf-8'><title>{e(L['title'])}</title>"
             f"<style>{style}</style></head><body>{''.join(sections)}</body></html>")
 
