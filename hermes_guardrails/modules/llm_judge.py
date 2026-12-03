@@ -47,10 +47,17 @@ def default_judge(event, cfg) -> tuple[float, str]:
     llm = event.engine.llm()
     if llm is None:
         raise RuntimeError("judge needs Hermes ctx.llm (not available outside Hermes)")
+    question, answer = event.state.last_user_message, event.text
+    if str(event.section("pii").get("mode", "")).lower() == "enforce":
+        # PII stays tokenised on its way to the judge model as well.
+        from hermes_guardrails.modules.pii_guard import token_map
+
+        tmap = token_map(event.state)
+        question, answer = tmap.tokenize(question or "")[0], tmap.tokenize(answer)[0]
     parts = []
-    if cfg.get("include_user_message", True) and event.state.last_user_message:
-        parts.append({"type": "text", "text": "USER QUESTION:\n" + event.state.last_user_message[:4000]})
-    parts.append({"type": "text", "text": "ASSISTANT ANSWER:\n" + event.text[:8000]})
+    if cfg.get("include_user_message", True) and question:
+        parts.append({"type": "text", "text": "USER QUESTION:\n" + question[:4000]})
+    parts.append({"type": "text", "text": "ASSISTANT ANSWER:\n" + answer[:8000]})
     instructions = (
         "[guardrails-judge] You are a strict quality and compliance reviewer. "
         f"Rubric: {cfg.get('rubric') or DEFAULT_RUBRIC} "

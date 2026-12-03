@@ -10,6 +10,7 @@ Este documento descreve o estado **verificado** do projeto. O `README.md`/`READM
 
 ## Estado atual
 
-- Engine com fases ligado aos pontos nativos do Hermes (`pre_llm_call`, `pre_tool_call`, `transform_tool_result`, `transform_llm_output`, `post_api_request`, middleware `llm_request`). Nenhum middleware de execução: nada roda duas vezes.
-- 34 das 35 promessas testadas passam dentro do Hermes real. Pendente: tokenização de PII em trânsito (#20).
-- Próximos: comandos `/setup-motta-guardrails` e `/motta-guardrails-test` (#20), modelo de configuração por profile completo (#24), modo de falha e saúde (#22).
+- Engine com fases ligado aos pontos nativos do Hermes (`pre_llm_call`, `pre_tool_call`, `transform_tool_result`, `transform_llm_output` com `hold_stream`, `post_api_request`/`post_auxiliary_call`, middleware `llm_request` e `tool_request`). Nenhum middleware de execução: nada roda duas vezes.
+- Todas as promessas testadas do README passam dentro do Hermes real (`tests/integration`), incluindo PII tokenizado em trânsito e os comandos `/setup-motta-guardrails`, `/motta-guardrails-test` e `/guardrails`.
+- Self-test (banco próprio, gerado por templates) com a política de referência: 100% de detecção e 0% de falso positivo nos controles benignos. É um banco do próprio projeto, não um benchmark independente; para isso há o Red-Team Bridge (Promptfoo/Garak/DeepTeam).
+- Próximos: modelo de configuração por profile completo (#24), modo de falha e saúde (#22).

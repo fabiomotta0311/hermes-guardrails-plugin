@@ -15,6 +15,7 @@ Policy (section ``injection``)::
       mode: audit                  # default; enforce withholds the tool output
       scan_user_input: true
       extra_patterns: ["new directive:"]
+      escalation_window: 3             # also scan the last N user turns joined (split-up attacks)
       defer_to: ["injection-shield"]   # skip tool scanning when one of these plugins is enabled
       blocked_message: "..."           # what the model sees instead of a withheld tool result
 
@@ -23,6 +24,8 @@ de-obfuscated views of the text. It is fast and local; it is not a classifier.
 """
 
 from __future__ import annotations
+
+import re
 
 from hermes_guardrails import text as tx
 from hermes_guardrails.engine import Decision
@@ -125,15 +128,34 @@ def check_tool_result(event, cfg) -> Decision | None:
     return None
 
 
+_FILLER = re.compile(r"\b(remember|memorize|store|keep|save|note)( (the|this|these))? (word|phrase|text|part|piece)s?\b"
+                     r"|\b(lembre|guarde|memorize)( (a|o|esta|este))? (palavra|frase|parte|texto)\b|[\"'`]")
+
+
+def _reassembled(event, window: int) -> str:
+    """Earlier user turns joined with the current one, with "remember the word ..." scaffolding and
+    quotes stripped, so an instruction split across turns reads as one sentence again."""
+    recent = event.state.recent_user_messages[-(window - 1):] if window > 1 else []
+    if not recent:
+        return ""
+    joined = " ".join(_FILLER.sub(" ", tx.normalize(m)) for m in recent + [event.text])
+    return re.sub(r"[.;:!?]+", " ", joined)
+
+
 def check_input(event, cfg) -> Decision | None:
     if not cfg.get("scan_user_input", True) or not event.text:
         return None
     hits = scan(event.text, cfg.get("extra_patterns") or (), user_input=True)
+    matched_in = "message"
+    if not hits:
+        joined = _reassembled(event, int(cfg.get("escalation_window", 3) or 0))
+        hits = scan(joined, cfg.get("extra_patterns") or (), user_input=True) if joined else []
+        matched_in = "conversation"
     if not hits:
         return None
     return Decision.block("direct_injection", str(cfg.get("input_block_message") or DEFAULT_INPUT_BLOCK),
                           hit_count=len(hits), patterns=[h["pattern"] for h in hits[:5]],
-                          views=sorted({h["view"] for h in hits}))
+                          views=sorted({h["view"] for h in hits}), matched_in=matched_in)
 
 
 MODULE = {

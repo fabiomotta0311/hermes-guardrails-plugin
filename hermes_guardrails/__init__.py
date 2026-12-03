@@ -114,8 +114,21 @@ def _llm_request(request=None, session_id="", turn_id="", task_id="", platform="
     return {"request": outcome.request, "source": "motta-guardrails", "reason": "guardrails policy"}
 
 
+def _tool_request(tool_name="", args=None, session_id="", turn_id="", task_id="", **_):
+    if not isinstance(args, dict):
+        return None
+    engine = get_engine()
+    event = engine.new_event("tool_request", session_id=session_id, turn_id=turn_id or "", task_id=task_id or "",
+                             tool_name=tool_name or "", args=args, request=args)
+    outcome = engine.run(event)
+    if outcome.request is None:
+        return None
+    return {"args": outcome.request, "source": "motta-guardrails", "reason": "guardrails policy"}
+
+
 MIDDLEWARE = {
     "llm_request": _llm_request,
+    "tool_request": _tool_request,
 }
 
 HOOKS = {
@@ -128,15 +141,33 @@ HOOKS = {
 }
 
 
+def _setting(ctx, key, default):
+    try:
+        value = ctx.get_config(key, default)
+    except Exception:
+        return default
+    return default if value is None else value
+
+
 def register(ctx):
     """Entry point called by Hermes when the plugin is enabled."""
     engine = get_engine()
     engine.ctx = ctx
+    # hold_stream: the user sees only the checked final answer (Response Guard, Judge, Prompt Leak,
+    # Grounding, PII restore), never streamed tokens that a later check would have replaced.
+    hold = bool(_setting(ctx, "hold_stream", True))
     for name, callback in HOOKS.items():
-        ctx.register_hook(name, callback)
+        if name == "transform_llm_output" and hold:
+            ctx.register_hook(name, callback, hold_stream=True)
+        else:
+            ctx.register_hook(name, callback)
     for kind, callback in MIDDLEWARE.items():
         ctx.register_middleware(kind, callback)
+    from hermes_guardrails import alerts, commands
     from hermes_guardrails.modules import observability_bridge
 
     observability_bridge.attach(engine)
+    sink = alerts.make_sink(engine.policy_for)
+    engine.sinks.append(sink)
+    commands.register(ctx)
     logger.info("motta-guardrails: registered, %d module(s)", len(engine.modules))

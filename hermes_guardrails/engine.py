@@ -8,6 +8,7 @@ phase          Hermes surface               what a module may return
 =============  ===========================  ==============================================
 ``input``      ``pre_llm_call`` hook        ``block`` (Hermes skips the LLM entirely)
 ``llm_request``  ``llm_request`` middleware  ``rewrite`` the provider request (PII tokens, tool_choice)
+``tool_request``  ``tool_request`` middleware  ``rewrite`` the tool arguments (e.g. restore PII tokens)
 ``tool_pre``   ``pre_tool_call`` hook       ``block`` (Hermes never executes the tool)
 ``tool_result``  ``transform_tool_result``  ``replace`` (what the model sees)
 ``output``     ``transform_llm_output``     ``replace`` (what the user sees)
@@ -36,7 +37,7 @@ from hermes_guardrails.state import SessionState, SessionStore
 
 logger = logging.getLogger("motta_guardrails.engine")
 
-PHASES = ("input", "llm_request", "tool_pre", "tool_result", "output", "usage")
+PHASES = ("input", "llm_request", "tool_request", "tool_pre", "tool_result", "output", "usage")
 MODES = ("off", "audit", "enforce")
 
 ALLOW, BLOCK, REPLACE, FLAG, REWRITE = "allow", "block", "replace", "flag", "rewrite"

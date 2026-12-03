@@ -12,6 +12,7 @@ license: MIT
 homepage: https://github.com/fabiomotta0311/hermes-guardrails-plugin
 provides_middleware:
   - llm_request
+  - tool_request
 provides_hooks:
   - pre_llm_call
   - pre_tool_call
