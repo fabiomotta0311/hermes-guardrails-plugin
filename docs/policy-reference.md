@@ -164,6 +164,12 @@ contexts:
 | Scheduled jobs and delegated sub-agents | `contexts.cron` / `contexts.subagent` |
 | First deployment at a client | `preset: audit-only`, read `/guardrails report`, then switch to `balanced` or `strict` |
 
+## Changing a policy safely
+
+1. Write the new policy to a separate file.
+2. `/guardrails backtest 7 ~/new-policy.yaml` replays the last 7 days of real conversations through it and the current policy: what it would newly block (by rule, channel and scheduled job), what it would stop blocking, and examples to review.
+3. Move it in place with the risky sections in `mode: audit` first; read `/guardrails report`; then switch to `enforce`.
+
 ## Migrating from `<project>.yaml`
 
 Before 1.0 each policy was `~/.hermes/guardrails/<project>.yaml` with a

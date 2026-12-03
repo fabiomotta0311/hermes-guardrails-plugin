@@ -184,6 +184,7 @@ class Engine:
         self.sinks: list[Callable[[dict], None]] = []
         self.health: dict[str, dict] = {}
         self._health_lock = threading.Lock()
+        self.silent = False  # replay/backtest engines: decisions are returned, never written or emitted
         self.policies.on_change = self._policy_changed
 
     def _policy_changed(self, old_hash: str | None, new_hash: str, source: str | None, version: str) -> None:
@@ -327,6 +328,8 @@ class Engine:
     # -- audit / telemetry ----------------------------------------------------------------------
 
     def record(self, event: Event, decision: Decision, *, mode: str, enforced: bool) -> dict:
+        if self.silent:
+            return {}
         meta = event.policy.get("_meta") or {}
         entry = {
             "module": decision.module,

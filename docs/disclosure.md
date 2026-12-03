@@ -43,6 +43,10 @@ The Secret Guard masks credentials (API keys, tokens, private keys, passwords in
 
 With `taint` or `tools.require_approval` in the policy, some tool calls are sent to **Hermes's own approval gate** instead of being decided by the plugin: after the session read untrusted content (web, browser, MCP, e-mail, public channels), for actions such as shell commands, file writes, messages, memory or cron changes, and URLs leaving the allowed domains. The plugin never approves anything; unattended runs follow your Hermes `approvals` settings. Requests, grants and denials are audited.
 
+## Backtesting
+
+`/guardrails backtest` reads this profile's conversation history through Hermes's storage interface (read-only) and replays it in memory through a candidate policy. Nothing is executed, written to the history or audited, and nothing is sent anywhere; the result (saved under `plugin-data/motta-guardrails/backtests/`) holds session ids, rule names and tool names, never message content. The judge and cost ceilings are not replayed.
+
 ## Self-protection
 
 While enabled, the plugin refuses agent tool calls that would write, move or delete its policy, its data under `plugin-data/motta-guardrails/`, its own installed files, or Hermes's `config.yaml` / `.env`, and shell commands that disable or reconfigure it. Reading them stays allowed. Every change of the effective policy (from any source) is recorded in the audit trail as `policy_changed` with the old and new hash.

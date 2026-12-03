@@ -232,6 +232,32 @@ def find_legacy_policy(directory: Path) -> Path | None:
     return candidates[0] if len(candidates) == 1 else None
 
 
+class StaticPolicyStore:
+    """A fixed, in-memory policy (backtests, evaluations): same interface as :class:`PolicyStore`."""
+
+    def __init__(self, data: dict) -> None:
+        self.data = combine({}, data or {})
+        self.error = None
+        self.notice = None
+        self.source = "<in-memory>"
+        self.on_change = None
+
+    def raw(self) -> dict:
+        return self.data
+
+    def resolve(self, platform=None, *, sender_id=None, parent_session_id=None) -> dict:
+        return resolve(self.data, platform, sender_id=sender_id, parent_session_id=parent_session_id)
+
+    def fallback_settings(self) -> dict:
+        return {}
+
+    def invalidate(self) -> None:
+        pass
+
+    def policy_file(self, settings=None):
+        return Path("<in-memory>")
+
+
 class PolicyStore:
     """Hot-reloading view of the profile's policy (settings + policy file)."""
 
