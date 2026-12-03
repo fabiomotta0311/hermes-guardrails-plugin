@@ -43,6 +43,10 @@ The Secret Guard masks credentials (API keys, tokens, private keys, passwords in
 
 With `taint` or `tools.require_approval` in the policy, some tool calls are sent to **Hermes's own approval gate** instead of being decided by the plugin: after the session read untrusted content (web, browser, MCP, e-mail, public channels), for actions such as shell commands, file writes, messages, memory or cron changes, and URLs leaving the allowed domains. The plugin never approves anything; unattended runs follow your Hermes `approvals` settings. Requests, grants and denials are audited.
 
+## Cockpit UI
+
+The package ships a Hermes Desktop half (`desktop/plugin.js`, inside the plugin SDK surface: imports only `@hermes/plugin-sdk`, `react`, `react/jsx-runtime`) and a web-dashboard tab (`dashboard/`). Both read the plugin's own backend routes under `/api/plugins/motta-guardrails/` — status, counts, rule names, spend, self-test results, audit-chain state; never conversation content — and can trigger two actions: run the self-test and write a compliance report. Decisions are pushed to connected Desktop windows as `plugin.motta-guardrails.decision` events (module, rule, action, platform). Like every Desktop half, it starts disabled until you enable it in Capabilities ▸ Plugins.
+
 ## Injection drill
 
 `/motta-guardrails-drill run` writes test documents to a temporary folder (deleted when each scenario ends) and, when Hermes allows this plugin to inject messages (`allow_gateway_injection`), queues an ordinary task for each; otherwise it shows the task for you to send. The test injections are built at runtime and only point at a per-run token and the reserved `range.invalid` domain. While a drill runs, any tool call or reply carrying the token is blocked or withheld. Results (scenario, verdict, model, policy version) are kept under `plugin-data/motta-guardrails/drills/`.

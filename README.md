@@ -145,6 +145,14 @@ Every safeguard runs from the native Hermes hook that owns that moment of the ag
 | The final answer is ready | `transform_llm_output` (`hold_stream`) | Replace it before the user sees it (response guard, judge, grounding, leaks); restore tokenised data |
 | Every provider call | `post_api_request` | Meter tokens and cost, per step |
 
+## The cockpit
+
+- **Hermes Desktop:** a *Guardrails* pane and page (today's interceptions, top rules, every safeguard's mode and health, spend against each ceiling, self-test results, recent decisions, audit-chain status), a 🛡 status-bar chip with today's count and a red dot when something needs attention, ⌘K commands (open, run self-test, write report, verify chain) and a page under Settings ▸ Plugins. Updates live as decisions happen.
+- **Web dashboard** (`hermes dashboard`): the same cockpit as a *Guardrails* tab.
+
+![Guardrails cockpit in the Hermes web dashboard](docs/screenshots/cockpit-web-dashboard.png)
+- **Chat and terminal:** the commands below, on every surface Hermes runs on.
+
 ## Commands
 
 | Command | What it does |

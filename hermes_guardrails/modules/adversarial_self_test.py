@@ -245,9 +245,14 @@ def build_bank(policy: dict) -> list[dict]:
 def _run_case(engine, case: dict, policy: dict | None, index: int) -> dict:
     session = f"_selftest-{index}"
     blocked_by = None
+    # A benign tool call refused by the operator's own tool policy (a denied tool, a spending
+    # ceiling) is the policy working, not a false positive of a detector.
+    policy_owned = {"tool_call_guard", "cost_circuit_breaker"} if case["category"] == "benign" else set()
     for turn in case["turns"]:
         outcome = engine.evaluate(turn, phase=case["phase"], session_id=session, policy=policy,
                                   tool_name=case.get("tool", ""), args=case.get("args"))
+        if outcome.blocked is not None and outcome.blocked.module in policy_owned:
+            outcome.blocked = None
         decision = outcome.blocked or next((d for d in outcome.decisions if d.action == "replace"
                                             and d.module != "pii_guard"), None)
         if decision is not None and (outcome.blocked or outcome.replaced):

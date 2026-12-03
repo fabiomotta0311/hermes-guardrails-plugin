@@ -155,6 +155,21 @@ HOOKS = {
 }
 
 
+def _desktop_sink(record: dict) -> None:
+    """Live refresh of the Desktop cockpit (``plugin.motta-guardrails.decision``); metadata only."""
+    if record.get("evaluation"):
+        return
+    try:
+        from hermes_cli.plugin_events import broadcast_plugin_event  # documented Desktop SDK seam
+    except Exception:
+        return
+    try:
+        broadcast_plugin_event("motta-guardrails", "decision", {
+            k: record.get(k) for k in ("module", "rule", "action", "enforced", "platform", "seq")})
+    except Exception:
+        logger.debug("motta-guardrails: desktop broadcast failed", exc_info=True)
+
+
 def _setting(ctx, key, default):
     try:
         value = ctx.get_config(key, default)
@@ -187,5 +202,6 @@ def register(ctx):
     observability_bridge.attach(engine)
     sink = alerts.make_sink(engine.policy_for)
     engine.sinks.append(sink)
+    engine.sinks.append(_desktop_sink)
     commands.register(ctx)
     logger.info("motta-guardrails: registered, %d module(s)", len(engine.modules))

@@ -145,6 +145,14 @@ Cada salvaguarda roda a partir do hook nativo do Hermes dono daquele momento do 
 | A resposta final fica pronta | `transform_llm_output` (`hold_stream`) | Substituir antes do usuário ver (response guard, judge, grounding, vazamentos); restaurar dados tokenizados |
 | Toda chamada ao provedor | `post_api_request` | Medir tokens e custo, por etapa |
 
+## O cockpit
+
+- **Hermes Desktop:** painel e página *Guardrails* (interceptações de hoje, regras mais acionadas, modo e saúde de cada salvaguarda, gasto contra cada teto, resultados do self-test, decisões recentes, estado da cadeia de auditoria), chip 🛡 na barra de status com a contagem do dia e um ponto vermelho quando algo pede atenção, comandos ⌘K (abrir, rodar self-test, gerar relatório, verificar cadeia) e página em Settings ▸ Plugins. Atualiza ao vivo conforme as decisões acontecem.
+- **Dashboard web** (`hermes dashboard`): o mesmo cockpit como aba *Guardrails*.
+
+![Cockpit de guardrails no dashboard web do Hermes](docs/screenshots/cockpit-web-dashboard.png)
+- **Chat e terminal:** os comandos abaixo, em toda superfície onde o Hermes roda.
+
 ## Comandos
 
 | Comando | O que faz |
