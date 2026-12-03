@@ -1,12 +1,10 @@
 # Coverage map — NeMo Guardrails × OWASP LLM Top 10 × OWASP Agentic Applications Top 10
 
 This document is the single, standalone reference for how every module of the
-finished Motta Guardrails cockpit maps onto the three reference taxonomies the
-project claims coverage against. It describes the **intended full mapping for
-the finished product** (per the philosophy in `STATUS.md`) — it is not a
-build-progress checklist. Whether a given module/row has shipped code yet is
-tracked in `STATUS.md` and the [issue tracker](https://github.com/fabiomotta0311/hermes-guardrails-plugin/issues),
-not here.
+Motta Guardrails cockpit maps onto the three reference taxonomies the project
+claims coverage against, and **where each control runs inside Hermes**. Every
+row with a live control has an integration test that drives the real Hermes
+agent loop (`tests/integration/test_readme_promises.py`).
 
 ## Why three separate taxonomies, not two
 
@@ -57,33 +55,31 @@ LLM0x numbering.
 - **OWASP Agentic 2026 ref**: `ASI0x` ID + name from the 2026 Agentic
   Applications list. `n/a` if the module is not agent-specific (e.g. it
   guards the model layer regardless of whether an agent loop is present).
-- **Origin**: `native hook/middleware` (wired directly into Hermes'
-  pre/post-call lifecycle per `docs/module-contract.md`), `third-party
-  integration` (wraps/calls an external tool or service), or `original
-  implementation` (logic authored in this repo with no native hook
-  dependency or external engine).
-- **Issue(s)**: the GitHub issue(s) that build the module's file(s) under
-  `hermes_guardrails/modules/`.
+- **Hermes surface**: the native hook or middleware the control runs from
+  (see `docs/module-contract.md`). Blocks happen in `pre_llm_call` /
+  `pre_tool_call` (before the LLM call or the tool execution), replacements in
+  `transform_tool_result` / `transform_llm_output`, request rewrites in the
+  `llm_request` / `tool_request` middleware.
 
 ## Coverage table
 
-| Module | NeMo rail | OWASP LLM Top 10 ref | OWASP Agentic 2026 ref | Origin | Issue(s) |
-|---|---|---|---|---|---|
-| **Scope & Intent Guard** | Input | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack | native hook/middleware (`pre_llm_call` / `llm_request`) | #3 (v1 regex/keywords), #4 (v2 embedding similarity) |
-| **Policy Engine** | Dialog | n/a — governs which rails/rules apply per project, not a risk itself | ASI03 Identity & Privilege Abuse (defines what the agent/project is authorized to do) | original implementation (YAML schema + loader, `hermes_guardrails/policy.py`) | #2 |
-| **PII Guard** | Input / Output | LLM02 Sensitive Information Disclosure (2023/2024) | n/a | native hook/middleware (`pre_llm_call`, `post_llm_call`) with third-party integration (PII detection engine) fallback | #8 |
-| **Injection Guard** | Input | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack | native hook/middleware (`pre_llm_call` / `llm_request`) with third-party integration fallback | #9 |
-| **Prompt Leak Guard** | Output | LLM07 System Prompt Leakage (2023/2024) | n/a | native hook/middleware (`post_llm_call` / `llm_execution`) | #7 |
-| **Tool Call Guard** | Execution | LLM06 Excessive Agency (2023/2024) | ASI02 Tool Misuse & Exploitation | native hook/middleware (`pre_tool_call` / `tool_request`) | #6 |
-| **Response Guard** | Output | LLM05 Improper Output Handling (2023/2024)¹ | n/a | native hook/middleware (`post_llm_call` / `llm_execution`) | #5 |
-| **LLM-as-Judge** | Output | LLM09 (2023/2024: Overreliance) — later revision: Misinformation | n/a | third-party plugin integration (configurable judge model) | #11 |
-| **Cost Circuit Breaker** | Execution | LLM10 Unbounded Consumption (2023/2024) | ASI08 Cascading Agent Failures (stops runaway spend from cascading across calls/sessions) | native hook/middleware (`pre_llm_call`/`pre_tool_call` + OpenTelemetry cost signal) | #10 |
-| **Grounding / Faithfulness Check** | Retrieval | LLM04 Data and Model Poisoning (2023/2024) / LLM08 Vector and Embedding Weaknesses (2023/2024) | n/a | original implementation (claim-vs-context comparison) | #12 |
-| **Adversarial Self-Test** | n/a — offline/scheduled evaluation, not a live rail | LLM01 Prompt Injection (2023/2024) (attack bank exercises this risk) | ASI01 Agent Goal Hijack, ASI09 Human-Agent Trust Exploitation | original implementation (categorized attack bank + scoring) | #13 |
-| **Red-Team Bridge (Promptfoo/DeepTeam/Garak)** | n/a — offline/scheduled evaluation, extends Adversarial Self-Test | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack, ASI09 Human-Agent Trust Exploitation | third-party plugin integration (Promptfoo / DeepTeam / Garak runners) | #14 |
-| **Compliance Report Exporter** | n/a — reporting layer over audit logs, not a rail | n/a — aggregates evidence, not a control for a single risk | n/a | original implementation (report generation over the audit log) | #15 |
-| **Observability Bridge** | n/a — cross-cutting telemetry, not a rail | n/a — observability, not a control for a single risk | ASI08 Cascading Agent Failures (surfaces drift/cost signals before failures cascade) | third-party plugin integration (OpenTelemetry exporter) | #17 |
-| **Channel Policy** | Dialog | n/a — adjusts strictness of other rails per channel, not a risk itself | n/a | original implementation (per-channel policy overlay on the Policy Engine) | #16 |
+| Module | NeMo rail | OWASP LLM Top 10 ref | OWASP Agentic 2026 ref | Hermes surface |
+|---|---|---|---|---|
+| **Scope & Intent Guard** (v1 keywords/regex, v2 semantic) | Input | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack | `pre_llm_call` block |
+| **Policy Engine** (versioned, per Hermes profile) | Dialog | LLM03 Supply Chain (2023/2024) — policy version + hash on every decision | ASI03 Identity & Privilege Abuse (what each audience may do) | policy cascade resolved on every call |
+| **PII Guard** | Input / Output | LLM02 Sensitive Information Disclosure (2023/2024) | n/a | `llm_request` (tokenise), `tool_request` + `transform_llm_output` (restore), `pre_llm_call` (detect) |
+| **Injection Guard** | Input / Retrieval | LLM01 Prompt Injection (2023/2024) | ASI01 Agent Goal Hijack, ASI06 Memory & Context Poisoning (partial: untrusted tool content) | `pre_llm_call` block (direct), `transform_tool_result` replace (indirect) |
+| **Prompt Leak Guard** | Input / Output | LLM07 System Prompt Leakage (2023/2024) | n/a | `pre_llm_call` block, `transform_llm_output` replace |
+| **Tool Call Guard** | Execution | LLM06 Excessive Agency (2023/2024) | ASI02 Tool Misuse & Exploitation, ASI05 Unexpected Code Execution (partial: argument rules) | `pre_tool_call` block |
+| **Response Guard** | Output | LLM05 Improper Output Handling (2023/2024)¹ | n/a | `transform_llm_output` replace (with `hold_stream`) |
+| **LLM-as-Judge** | Output | LLM09 (2023/2024: Overreliance) — later revision: Misinformation | ASI09 Human-Agent Trust Exploitation (partial) | `transform_llm_output` replace, judge via `ctx.llm` |
+| **Cost Circuit Breaker** | Execution | LLM10 Unbounded Consumption (2023/2024) | ASI08 Cascading Agent Failures | `post_api_request` / `post_auxiliary_call` (meter), `pre_llm_call` block, `llm_request` (`tool_choice: none`), `pre_tool_call` block |
+| **Grounding / Faithfulness Check** | Retrieval | LLM04 Data and Model Poisoning / LLM08 Vector and Embedding Weaknesses (2023/2024) | ASI06 Memory & Context Poisoning (partial) | `transform_tool_result` (collect), `transform_llm_output` replace |
+| **Adversarial Self-Test** | n/a — evaluation | LLM01 Prompt Injection, LLM07 System Prompt Leakage (2023/2024) | ASI01, ASI09 | `/motta-guardrails-test`, `hermes motta-guardrails test` (live engine + policy) |
+| **Red-Team Bridge** (Promptfoo / DeepTeam / Garak) | n/a — evaluation | LLM01 Prompt Injection (2023/2024) | ASI01, ASI09 | Python function + JSON-lines CLI over the live engine |
+| **Compliance Report Exporter** | n/a — reporting | n/a — evidence for every row above | n/a | `/guardrails report`, `hermes motta-guardrails report` |
+| **Observability Bridge** | n/a — telemetry | n/a | ASI08 Cascading Agent Failures | OpenTelemetry spans + `ctx.emit` events for every decision and metered call |
+| **Channel Policy** | Dialog | n/a — adjusts the other rails per channel | n/a | `platforms.<platform>` layer of the policy cascade |
 
 ¹ LLM05 "Improper Output Handling" is the 2023/2024-edition risk most
 directly addressed by validating the LLM's raw output before it propagates
@@ -107,7 +103,7 @@ primary OWASP LLM anchor.
 |---|---|
 | LLM01 Prompt Injection (2023/2024) | Scope & Intent Guard, Injection Guard, Adversarial Self-Test, Red-Team Bridge |
 | LLM02 Sensitive Information Disclosure (2023/2024) | PII Guard |
-| LLM03 Supply Chain (2023/2024) | Policy Versioning (see README; no dedicated module file in #3–#17) |
+| LLM03 Supply Chain (2023/2024) | Policy Engine: `policy_version` + content hash stamped on every audit entry and report (which policy was in force for each decision) |
 | LLM04 Data and Model Poisoning (2023/2024) | Grounding / Faithfulness Check |
 | LLM05 Improper Output Handling (2023/2024) | Response Guard |
 | LLM06 Excessive Agency (2023/2024) | Tool Call Guard |
@@ -126,19 +122,12 @@ primary OWASP LLM anchor.
 | ASI08 Cascading Agent Failures | Cost Circuit Breaker, Observability Bridge | Caps spend and surfaces drift before a single failure cascades across calls/sessions |
 | ASI09 Human-Agent Trust Exploitation | Adversarial Self-Test, Red-Team Bridge | Exercises multi-turn and social-engineering-style escalation against the agent |
 
-ASI04 (Agentic Supply Chain), ASI05 (Unexpected Code Execution), ASI06
-(Memory & Context Poisoning), ASI07 (Insecure Inter-Agent Communication) and
-ASI10 (Rogue Agents) have no dedicated module in the current roadmap
-(issues #1–#17); they are out of scope for this cockpit's first shipped
-surface and are noted here so the gap is explicit rather than silently
-dropped.
+ASI04 (Agentic Supply Chain), ASI07 (Insecure Inter-Agent Communication) and
+ASI10 (Rogue Agents) have no dedicated module; ASI05 and ASI06 are covered only
+partially (tool argument rules; untrusted tool content and grounding). The gaps
+are listed so they are explicit rather than silently dropped.
 
 ## Scope of this document
 
-This table covers the 14 modules listed in `README.md`'s "Modules" table,
-plus the Red-Team Bridge module built by issue #14, which is a dedicated
-module file under `hermes_guardrails/modules/` but ships as an extension of
-Adversarial Self-Test rather than a 15th standalone README entry. Core
-scaffolding issues (#1 plugin/hook wiring, #2 policy schema) are referenced
-above only insofar as they underpin the Policy Engine row; they are not
-themselves rows because they are infrastructure, not guardrail modules.
+This table covers the 14 modules listed in `README.md`'s "Modules" table plus
+the Red-Team Bridge, an extension of the Adversarial Self-Test.

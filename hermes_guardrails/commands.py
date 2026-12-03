@@ -70,8 +70,9 @@ def build_policy(answers: dict[str, Any], existing: dict | None = None) -> dict:
         scope["forbidden_topics"] = _split_list(answers["forbidden"])
     if answers.get("fallback"):
         scope["canonical_fallback"] = answers["fallback"]
-    if answers.get("scope_description"):
-        scope["semantic"] = {"strategy": "llm", "allowed_description": answers["scope_description"], "threshold": 0.7}
+    description = answers.get("scope") or answers.get("scope_description")
+    if description:
+        scope["semantic"] = {"strategy": "llm", "allowed_description": description, "threshold": 0.7}
     if scope:
         policy["scope"] = scope
     cost = dict(policy.get("cost") or {})
@@ -149,8 +150,8 @@ def make_setup_command(ctx):
                  f"Preset: {answers['preset']}. Active safeguards: "
                  + ", ".join(k for k in policy if k not in ("policy_version", "platforms", "audit", "alerts", "selftest"))]
         if not scope.get("forbidden_topics") and not scope.get("semantic"):
-            lines.append('Scope is not restricted yet. Add topics with: /setup-motta-guardrails '
-                         'forbidden="medical advice; investments" allowed="orders; deliveries" '
+            lines.append('Scope is not restricted yet. Describe it in the same command: /setup-motta-guardrails '
+                         'scope="customer support for orders and deliveries" forbidden="medical advice; investments" '
                          'fallback="I can only help with orders."')
         lines.append("Run /motta-guardrails-test to measure what the policy blocks.")
         return "\n".join(lines)

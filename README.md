@@ -23,19 +23,21 @@ hermes plugins install fabiomotta0311/hermes-guardrails-plugin
 hermes plugins enable motta-guardrails
 ```
 
-Then, once per project:
+Then, once per project (each project or client is its own [Hermes profile](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/profiles.md), so policies and audit trails never mix):
 
 ```
 /setup-motta-guardrails
 ```
 
 This will:
-- Ask what scope is allowed for the project (what the agent can and can't answer)
-- Ask for the spend ceiling per session/day
-- Ask whether you want LLM-as-judge active, and with which model
-- Generate the policy at `~/.hermes/guardrails/<project>.yaml`
+- Ask for the protection level (`strict`, `balanced`, `audit-only`)
+- Ask for the spend ceiling per conversation (USD and daily ceilings as arguments)
+- Ask whether you want LLM-as-judge active (record or enforce); pick the judge model with `judge_model=`
+- Take the allowed scope in the same command — what the agent can and can't answer:
+  `/setup-motta-guardrails scope="customer support for orders and deliveries" forbidden="medical advice; investments" fallback="I can only help with orders." session_usd=0.50 day_usd=20`
+- Generate the policy at `~/.hermes/guardrails/policy.yaml` (in the profile's Hermes home)
 
-Done — the cockpit is running.
+Done — the cockpit is running. Edit the policy any time; changes apply on the next message.
 
 ## The problem, module by module
 
@@ -127,9 +129,40 @@ Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (8
 | **Observability Bridge** | Guardrail events in OpenTelemetry format — any compatible backend |
 | **Channel Policy** | Differentiated strictness per delivery channel |
 
+## How it works inside Hermes
+
+Every safeguard runs from the native Hermes hook that owns that moment of the agent loop — code-level enforcement, not a sentence in the system prompt:
+
+| Moment | Hermes surface | What the cockpit can do |
+|---|---|---|
+| A message arrives | `pre_llm_call` | Answer with the canonical response — the LLM is never called (scope, prompt leak, injection, cost) |
+| A request goes to the provider | `llm_request` middleware | Tokenise personal data; forbid more tool calls once a spend ceiling is hit |
+| The model wants a tool | `pre_tool_call` | Refuse it — the tool never runs |
+| A tool returns content | `transform_tool_result` | Withhold injected instructions; collect retrieved context for grounding |
+| The final answer is ready | `transform_llm_output` (`hold_stream`) | Replace it before the user sees it (response guard, judge, grounding, leaks); restore tokenised data |
+| Every provider call | `post_api_request` | Meter tokens and cost, per step |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/setup-motta-guardrails` | Guided setup that writes the profile's policy |
+| `/motta-guardrails-test [baseline] [category]` | Adversarial self-test against the live policy |
+| `/guardrails status [platform]` | Effective policy, mode and health of every module |
+| `/guardrails report [days] [html\|md\|json] [en\|pt]` | Compliance report for the client's legal/compliance team |
+| `hermes motta-guardrails test \| report \| status` | Same from the shell — schedule the self-test and the monthly report with cron |
+
+## Configuration
+
+One policy per Hermes profile (`~/.hermes/guardrails/policy.yaml`), layered: preset → `config.yaml` settings → policy file, then per call `platforms` → `audiences` (by sender) → `contexts` (cron, sub-agents). Every module runs in `enforce`, `audit` or `off`, with a configurable `failure_mode`. Full reference: [docs/policy-reference.md](docs/policy-reference.md) · channel examples: [docs/channel-policy-examples.md](docs/channel-policy-examples.md) · module contract: [docs/module-contract.md](docs/module-contract.md).
+
+## Disclosure
+
+Motta Guardrails sees every user message, provider request, tool call and result, and final answer of the profile it is enabled in. It writes its policy and an audit trail of decisions (metadata only — no message content) under the profile's Hermes home. It makes **no network calls by default**; optional features you switch on: alert webhooks, and the judge / semantic scope classifier, which make extra model calls through your own Hermes provider. No credentials, no shell commands, no telemetry to the author. Details: [docs/disclosure.md](docs/disclosure.md).
+
 ## Status
 
-Under active development, public roadmap in [issues](https://github.com/fabiomotta0311/hermes-guardrails-plugin/issues).
+Every promise in this README has an integration test that runs the real Hermes agent loop ([tests/integration](tests/integration/test_readme_promises.py)), in CI against the latest Hermes release and `main`. Verified state: [STATUS.md](STATUS.md) · changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
