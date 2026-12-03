@@ -1,5 +1,5 @@
 name: motta-guardrails
-version: 0.2.0
+version: 1.0.0
 display_name: Motta Guardrails
 description: >
   Guardrails cockpit for Hermes Agent — scope/intent enforcement, PII/injection

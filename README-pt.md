@@ -23,19 +23,21 @@ hermes plugins install fabiomotta0311/hermes-guardrails-plugin
 hermes plugins enable motta-guardrails
 ```
 
-Depois, uma vez por projeto:
+Depois, uma vez por projeto (cada projeto ou cliente é um [profile do Hermes](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/profiles.md), então políticas e trilhas de auditoria nunca se misturam):
 
 ```
 /setup-motta-guardrails
 ```
 
 Isso vai:
-- Perguntar qual é o escopo permitido do projeto (o que o agente pode e não pode responder)
-- Perguntar o teto de gasto por sessão/dia
-- Perguntar se você quer LLM-as-judge ativo, e com qual modelo
-- Gerar a política em `~/.hermes/guardrails/<projeto>.yaml`
+- Perguntar o nível de proteção (`strict`, `balanced`, `audit-only`)
+- Perguntar o teto de gasto por conversa (tetos em USD e diários como argumentos)
+- Perguntar se você quer LLM-as-judge ativo (registrar ou aplicar); escolha o modelo do judge com `judge_model=`
+- Receber o escopo permitido no mesmo comando — o que o agente pode e não pode responder:
+  `/setup-motta-guardrails scope="atendimento de pedidos e entregas" forbidden="aconselhamento médico; investimentos" fallback="Só posso ajudar com pedidos." session_usd=0.50 day_usd=20`
+- Gerar a política em `~/.hermes/guardrails/policy.yaml` (no Hermes home do profile)
 
-Pronto — o cockpit está rodando.
+Pronto — o cockpit está rodando. Edite a política quando quiser; vale a partir da próxima mensagem.
 
 ## O problema, módulo por módulo
 
@@ -127,9 +129,40 @@ Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configu
 | **Observability Bridge** | Eventos de guardrail em padrão OpenTelemetry — qualquer backend compatível |
 | **Channel Policy** | Rigor diferenciado por canal de entrega |
 
+## Como funciona dentro do Hermes
+
+Cada salvaguarda roda a partir do hook nativo do Hermes dono daquele momento do loop do agente — imposição em código, não uma frase no system prompt:
+
+| Momento | Superfície Hermes | O que o cockpit pode fazer |
+|---|---|---|
+| Chega uma mensagem | `pre_llm_call` | Responder com a resposta canônica — a LLM nem é chamada (escopo, prompt leak, injection, custo) |
+| Sai uma requisição ao provedor | middleware `llm_request` | Tokenizar dados pessoais; proibir novas ferramentas quando o teto de gasto é atingido |
+| O modelo quer usar uma ferramenta | `pre_tool_call` | Recusar — a ferramenta não roda |
+| Uma ferramenta devolve conteúdo | `transform_tool_result` | Reter instruções injetadas; coletar o contexto recuperado para o grounding |
+| A resposta final fica pronta | `transform_llm_output` (`hold_stream`) | Substituir antes do usuário ver (response guard, judge, grounding, vazamentos); restaurar dados tokenizados |
+| Toda chamada ao provedor | `post_api_request` | Medir tokens e custo, por etapa |
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `/setup-motta-guardrails` | Setup guiado que grava a política do profile |
+| `/motta-guardrails-test [baseline] [categoria]` | Autoteste adversarial contra a política em vigor |
+| `/guardrails status [plataforma]` | Política efetiva, modo e saúde de cada módulo |
+| `/guardrails report [dias] [html\|md\|json] [en\|pt]` | Relatório de compliance para o jurídico do cliente |
+| `hermes motta-guardrails test \| report \| status` | O mesmo pelo terminal — agende o autoteste e o relatório mensal no cron |
+
+## Configuração
+
+Uma política por profile do Hermes (`~/.hermes/guardrails/policy.yaml`), em camadas: preset → settings do `config.yaml` → arquivo de política e, a cada chamada, `platforms` → `audiences` (por remetente) → `contexts` (cron, subagentes). Cada módulo roda em `enforce`, `audit` ou `off`, com `failure_mode` configurável. Referência completa: [docs/policy-reference.md](docs/policy-reference.md) · exemplos por canal: [docs/channel-policy-examples.md](docs/channel-policy-examples.md) · contrato de módulos: [docs/module-contract.md](docs/module-contract.md).
+
+## Disclosure
+
+O Motta Guardrails vê toda mensagem do usuário, requisição ao provedor, chamada e resultado de ferramenta e resposta final do profile em que está ativo. Grava sua política e uma trilha de auditoria de decisões (só metadados — sem conteúdo das mensagens) no Hermes home do profile. **Não faz chamadas de rede por padrão**; opcionais que você liga: webhooks de alerta e o judge / classificador semântico de escopo, que fazem chamadas extras de modelo pelo seu próprio provedor no Hermes. Sem credenciais, sem comandos de shell, sem telemetria para o autor. Detalhes: [docs/disclosure.md](docs/disclosure.md).
+
 ## Status
 
-Em desenvolvimento ativo. Ver [issues](https://github.com/fabiomotta0311/hermes-guardrails-plugin/issues) para o roadmap de implantação.
+Cada promessa deste README tem um teste de integração que roda o loop real do Hermes Agent ([tests/integration](tests/integration/test_readme_promises.py)), no CI contra a última release do Hermes e contra `main`. Estado verificado: [STATUS.md](STATUS.md) · mudanças: [CHANGELOG.md](CHANGELOG.md).
 
 ## Licença
 
