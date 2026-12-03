@@ -153,7 +153,8 @@ def make_setup_command(ctx):
             lines.append('Scope is not restricted yet. Describe it in the same command: /setup-motta-guardrails '
                          'scope="customer support for orders and deliveries" forbidden="medical advice; investments" '
                          'fallback="I can only help with orders."')
-        lines.append("Run /motta-guardrails-test to measure what the policy blocks.")
+        lines.append("Run /motta-guardrails-test to measure what the policy blocks, and /guardrails backtest 7 "
+                     "to see what it would have done to the last week of real conversations.")
         return "\n".join(lines)
 
     return setup
@@ -236,6 +237,15 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
         totals = rep.build(days)["totals"]
         return (f"Compliance report for the last {days} day(s): {totals['enforced']} interceptions enforced, "
                 f"{totals['audit_only']} recorded in audit mode, {totals['errors']} errors.\nSaved to {path}")
+    if sub == "backtest":
+        from hermes_guardrails import backtest
+
+        days = next((int(w) for w in words[1:] if w.isdigit()), 7)
+        path = next((w for w in words[1:] if not w.isdigit()), None)
+        try:
+            return backtest.format_result(backtest.backtest(days, path))
+        except Exception as exc:
+            return f"Backtest failed: {type(exc).__name__}: {exc}"
     if sub == "cost":
         from hermes_guardrails.modules import cost_circuit_breaker as cost
 
@@ -251,7 +261,7 @@ def guardrails_command(raw_args: str = "", **_context) -> str:
     if sub == "reload":
         get_engine().policies.invalidate()
         return status_text()
-    return "Usage: /guardrails status [platform] | cost | verify | report [days] [html|md|json] [en|pt] | policy | reload"
+    return "Usage: /guardrails status [platform] | cost | verify | backtest [days] [policy-file] | report [days] [html|md|json] [en|pt] | policy | reload"
 
 
 # -- CLI ------------------------------------------------------------------------------------------
@@ -267,6 +277,9 @@ def cli_setup(parser) -> None:
     report.add_argument("--lang", choices=["en", "pt"], default="en")
     sub.add_parser("status", help="show the effective policy and module health")
     sub.add_parser("verify", help="verify the tamper-evident audit chain (exit 1 when broken)")
+    bt = sub.add_parser("backtest", help="replay recent history through a candidate policy (no side effects)")
+    bt.add_argument("--days", type=int, default=7)
+    bt.add_argument("--policy", help="candidate policy file (default: the current policy, against no policy)")
 
 
 def cli_handler(args) -> int:
@@ -281,6 +294,12 @@ def cli_handler(args) -> int:
         from hermes_guardrails.modules import compliance_report_exporter as rep
 
         print(rep.generate_report(days=args.days, fmt=args.format, lang=args.lang))
+        return 0
+    if cmd == "backtest":
+        from hermes_guardrails import backtest
+
+        result = backtest.backtest(args.days, args.policy)
+        print(backtest.format_result(result))
         return 0
     if cmd == "verify":
         from hermes_guardrails import audit
@@ -300,6 +319,6 @@ def register(ctx) -> None:
                          args_hint="[baseline] [category ...]")
     ctx.register_command("guardrails", guardrails_command,
                          description="Guardrails status, compliance report, policy",
-                         args_hint="status [platform] | cost | verify | report [days] [html|md|json] [en|pt] | policy | reload")
+                         args_hint="status [platform] | cost | verify | backtest [days] [file] | report [days] [html|md|json] [en|pt] | policy | reload")
     ctx.register_cli_command("motta-guardrails", "Motta Guardrails: self-test, compliance report, status",
                              cli_setup, cli_handler)

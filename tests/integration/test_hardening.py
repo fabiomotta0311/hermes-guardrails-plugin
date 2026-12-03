@@ -159,3 +159,29 @@ def test_budget_warning_reaches_the_agent_before_the_ceiling(hermes):
     assert len(run.main_requests()) == 2
     assert "guardrails budget notice" in json.dumps(run.main_requests()[1]["messages"])
     assert any(e.get("rule", "").startswith("cost_warning") for e in run.audit_events())
+
+
+# -- Backtesting (#39) ---------------------------------------------------------------------------
+
+def test_backtest_reads_real_hermes_history(hermes, side_effect_file, tmp_path):
+    import yaml
+
+    fake = hermes.fake
+    run = hermes([fake.ToolCall("terminal", {"command": f"echo ok > {side_effect_file}"}), fake.Text("done")],
+                 policy={"scope": {"forbidden_topics": ["medical"]}})
+    from persistence_assembly import open_persistence, profile_scope
+
+    store = open_persistence(profile_scope())   # what the CLI and gateway hand the agent
+    try:
+        run.ask("create the marker", agent=run.agent(persistence=store))
+    finally:
+        store.close()
+    assert side_effect_file.exists()
+
+    from hermes_guardrails import backtest
+
+    candidate = tmp_path / "next.yaml"
+    candidate.write_text(yaml.safe_dump({"tools": {"denied_names": ["terminal"]}}))
+    result = backtest.backtest(1, str(candidate))
+    assert result["sessions"] >= 1 and result["events"] >= 3
+    assert result["new_by_rule"].get("tool_call_guard:tool_denied") == 1
