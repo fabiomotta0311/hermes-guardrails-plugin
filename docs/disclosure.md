@@ -57,6 +57,8 @@ All under the active Hermes profile:
 
 The trail is **tamper-evident**: each entry carries a sequence number and a hash chained to the previous entry (HMAC-SHA-256 when you set `MOTTA_GUARDRAILS_AUDIT_KEY` through Hermes's secrets). `/guardrails verify` and `hermes motta-guardrails verify` report any edited, removed, inserted or reordered line; compliance reports print the chain head. With `audit.anchor_webhook` set (opt-in), the chain head (sequence, hash, timestamp — nothing else) is POSTed every `anchor_every` entries.
 
+Real values behind PII tokens are given back only to local tools (`pii.restore_tools`); web, browser, MCP, messaging and other plugins' tools receive the tokens. Hermes's auxiliary calls (title generation, context compression) cannot be tokenised yet — Hermes has no request seam for them; see `docs/upstream-hook-request.md`.
+
 The PII token map (`[EMAIL_1]` ↔ value) lives only in process memory, per
 session, and is never written. Nothing is encrypted beyond normal filesystem
 permissions. Retention is up to you (delete old audit files as your policy

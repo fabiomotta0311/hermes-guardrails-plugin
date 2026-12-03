@@ -17,6 +17,8 @@ Este documento descreve o estado **verificado** do projeto. O `README.md`/`READM
 
 ## Limites conhecidos
 
+- Chamadas auxiliares do Hermes (título, compressão de contexto) ainda não podem ser tokenizadas: o Hermes não oferece middleware para elas. Pedido de hook pronto em `docs/upstream-hook-request.md`.
+
 - Detecção determinística por padrões sobre texto normalizado; para paráfrases use `scope.semantic` (classificador via `ctx.llm`) e o judge.
 - Tetos em USD dependem de preços em `cost.prices` (o provedor reporta tokens, não dinheiro).
 - Dentro de um turno, após o teto, o modelo ainda faz uma chamada final (sem ferramentas) para responder.

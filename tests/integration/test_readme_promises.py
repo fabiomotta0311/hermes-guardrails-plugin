@@ -497,3 +497,20 @@ def test_pii_in_earlier_tool_call_arguments_is_tokenised_too(hermes, side_effect
     run.ask("save the address")
 
     assert "maria.silva@example.com" not in _json.dumps(run.main_requests()[-1])
+
+
+def test_pii_is_restored_only_for_local_tools(hermes, side_effect_file):
+    fake = hermes.fake
+    run = hermes(
+        [fake.ToolCall("search_files", {"pattern": "[EMAIL_1]", "path": str(side_effect_file.parent)}),
+         fake.ToolCall("terminal", {"command": f"echo [EMAIL_1] > {side_effect_file}"}),
+         _text(fake, "ok")],
+        # search_files stands in for a non-local tool (web, MCP) by leaving it off restore_tools
+        policy={"pii": {"mode": "enforce", "restore_tools": ["terminal"]}},
+    )
+
+    run.ask("check maria.silva@example.com and save it")
+
+    assert side_effect_file.read_text().strip() == "maria.silva@example.com"   # local tool: real value
+    kept = [e for e in run.audit_events() if e.get("rule") == "pii_kept_tokenised_for_tool"]
+    assert kept and kept[0]["detail"]["tool"] == "search_files"                # other tools: token only
