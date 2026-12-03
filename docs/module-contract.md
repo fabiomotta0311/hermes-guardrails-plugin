@@ -1,72 +1,103 @@
-# Module contract (for parallel implementation)
+# Module contract
 
-Each module issue (#3–#16) and the observability bridge (#17) is implemented
-as exactly **one new file** under `hermes_guardrails/modules/<name>.py`. This
-is the only rule that matters for parallel work: as long as every subagent
-creates its own new file and does not edit `hermes_guardrails/__init__.py`,
-`hermes_guardrails/modules/__init__.py`, or another module's file, there is
-zero merge conflict between issues worked on simultaneously.
+Every guardrail is one file under `hermes_guardrails/modules/`. Modules never
+import Hermes and never call each other: they declare **phases**, and the engine
+(`hermes_guardrails/engine.py`) runs them from the Hermes surface that owns each
+moment of the agent loop.
 
-## Required shape
+## Declaration
 
 ```python
-"""One-line description of what this module does."""
+from hermes_guardrails.engine import Decision
+
+def check_input(event, cfg):          # cfg = this module's policy section
+    if "forbidden" in event.text:
+        return Decision.block("my_rule", "Sorry, I can't help with that.", reason_code=3)
+    return None                       # or Decision.allow()
 
 MODULE = {
-    "name": "scope_intent_guard",   # unique, snake_case, matches the filename stem
-    "hooks": {
-        # optional — only declare the ones you implement
-        "pre_llm_call": my_pre_llm_call_fn,
-        "post_llm_call": my_post_llm_call_fn,
-        "pre_tool_call": my_pre_tool_call_fn,
-        "post_tool_call": my_post_tool_call_fn,
-    },
-    "middleware": {
-        # optional — only declare the ones you implement
-        "llm_request": my_llm_request_fn,
-        "llm_execution": my_llm_execution_fn,
-        "tool_request": my_tool_request_fn,
-        "tool_execution": my_tool_execution_fn,
-    },
+    "name": "my_guard",
+    "section": "my_guard",            # policy section that configures and enables it
+    "priority": 50,                   # lower runs first within a phase
+    "default_mode": "enforce",        # off | audit | enforce when the section has no "mode"
+    "phases": {"input": check_input},
 }
 ```
 
-- Hook functions receive `**kwargs` from Hermes (session_id, user_message,
-  model, etc. depending on the hook) and their return value is ignored by
-  Hermes itself — use them for logging/audit only.
-- Middleware functions receive `**kwargs` (which may include `request`,
-  `args`, `payload`, `next_call`, `original_request`/`original_args`
-  depending on the point) and may return a dict. The dispatcher in
-  `hermes_guardrails/__init__.py` merges that dict into the kwargs passed to
-  the next module. Two special keys short-circuit the chain:
-  - `"short_circuit_response"`: if set, Hermes never calls the real
-    LLM/tool — this value is returned directly. Use this for deterministic
-    blocking (e.g. Scope Guard returning the canonical fallback response).
-  - For `llm_request`/`tool_request`, return `{"request": ...}` or
-    `{"args": ...}` to rewrite the payload without blocking it.
-- Use `hermes_guardrails.policy.load_policy(project)` to read the
-  per-project YAML policy. Do not invent a second policy loader.
-- Write an audit log entry (JSON line) to
-  `~/.hermes/guardrails/audit/<project>.jsonl` for every block/rewrite
-  decision your module makes. Use a shared helper if useful, but put that
-  helper in your own file or propose it separately — don't block on another
-  module's file.
-- No shared mutable state between modules. If you need something every
-  module could use (e.g. a cost counter), implement it self-contained in
-  your own module file; duplication across modules is fine for v1 and can be
-  refactored later (this project does not require clean-as-you-go DRY
-  between issues worked in parallel).
+A module is **active** when its section is present in the effective policy
+(`policy.yaml` + platform overrides). `mode` in the section selects:
 
-## What NOT to do
+| mode | effect |
+|---|---|
+| `enforce` | `block` / `replace` / `rewrite` decisions are applied |
+| `audit` | decisions are recorded ("would have blocked") but not applied |
+| `off` (or `enabled: false`) | the module is skipped |
 
-- Do not edit `hermes_guardrails/__init__.py` or
-  `hermes_guardrails/modules/__init__.py` — they already dispatch to every
-  module automatically via auto-discovery.
-- Do not wait for another issue's module to exist before writing yours —
-  write defensively (your module should not crash if `load_policy` raises
-  `PolicyError` because no policy file exists yet in a dev environment;
-  catch it and no-op).
-- Do not add end-to-end integration tests that require every other module to
-  be present — per-module unit tests (calling your functions directly with
-  fake kwargs) are enough for this phase. Full integration testing happens
-  once, after every issue is merged, not per issue.
+## Phases
+
+| phase | Hermes surface | `event.text` | decisions that take effect |
+|---|---|---|---|
+| `input` | `pre_llm_call` hook | the user message | `block` → Hermes answers with the message and **never calls the LLM** |
+| `llm_request` | `llm_request` middleware | — (`event.request`) | `rewrite` → the provider request Hermes sends |
+| `tool_pre` | `pre_tool_call` hook | — (`event.tool_name`, `event.args`) | `block` → the tool **never executes**; the model gets the message as the tool result |
+| `tool_result` | `transform_tool_result` hook | the tool result | `replace` → what the model reads |
+| `output` | `transform_llm_output` hook (once per turn, final answer) | the final answer | `replace` → what the user sees and what is stored |
+| `usage` | `post_api_request` / `post_auxiliary_call` hooks | — (`event.usage`) | observe only |
+
+The plugin registers **no execution middleware** (`llm_execution`,
+`tool_execution`). Every block happens before Hermes starts the call, so there
+is no shared `next_call`: a provider call or tool runs at most once, and only
+when nothing blocked it.
+
+## Order and chaining
+
+Within a phase, modules run by ascending `priority` (ties by name):
+
+| priority | module | phases |
+|---|---|---|
+| 10 | cost_circuit_breaker | usage, input, llm_request, tool_pre |
+| 15 | pii_guard | input |
+| 20 | prompt_leak_guard | input, output |
+| 25 | injection_guard | input, tool_result |
+| 30 | scope_intent_guard | input |
+| 35 | scope_intent_guard_embedding | input |
+| 40 | tool_call_guard | tool_pre |
+| 60 | response_guard | output |
+| 70 | grounding_check | tool_result, output |
+| 80 | llm_judge | output |
+
+- The first enforced `block` ends the phase.
+- `replace` updates `event.text`; later modules see the replaced text.
+- `rewrite` updates `event.request`; later modules see the rewritten request.
+
+Cheap deterministic checks run first; the judge (an extra model call) runs last
+and only when nothing before it already replaced the answer's meaning.
+
+## Decisions and the audit trail
+
+`Decision.block(rule, message, **detail)`, `Decision.replace(rule, text, **detail)`,
+`Decision.flag(rule, **detail)`, `Decision.rewrite(rule, payload, quiet=False, **detail)`.
+
+Every non-allow decision is written to `<HERMES_HOME>/plugin-data/motta-guardrails/audit/YYYY-MM-DD.jsonl`
+and emitted to the observability bridge. `detail` must hold **metadata only**
+(counts, scores, rule ids, pattern names) — never message, answer or tool
+content; strings are capped at 200 characters. `quiet=True` skips the audit for
+routine rewrites (e.g. tokenising every request).
+
+A module that raises is recorded as `action: "error"` and counted in the
+engine's health; it never fails silently.
+
+## The event
+
+`event.text`, `event.session_id`, `event.turn_id`, `event.platform`,
+`event.sender_id`, `event.tool_name`, `event.args`, `event.request`,
+`event.usage`, `event.model`, `event.policy` (effective policy),
+`event.state` (per-session state: last user messages, the turn's retrieved
+context, per-module slots via `event.state.module(name)`), and `event.engine`
+(`engine.llm()` for Hermes's host-owned LLM, `engine.has_plugin(id)`).
+
+## Modules without phases
+
+`adversarial_self_test`, `compliance_report_exporter`, `observability_bridge`
+and `redteam_bridge` declare `"phases": {}` and are used by commands and
+integrations.

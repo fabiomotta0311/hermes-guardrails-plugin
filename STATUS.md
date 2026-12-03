@@ -10,5 +10,6 @@ Este documento descreve o estado **verificado** do projeto. O `README.md`/`READM
 
 ## Estado atual
 
-- 14 módulos existem e seus autotestes isolados passam (`tests/unit`).
-- Dentro do Hermes real, **16 das 21 promessas testadas ainda falham** — ver issues #20, #21, #22 e #24 para a reestruturação em andamento.
+- Engine com fases ligado aos pontos nativos do Hermes (`pre_llm_call`, `pre_tool_call`, `transform_tool_result`, `transform_llm_output`, `post_api_request`, middleware `llm_request`). Nenhum middleware de execução: nada roda duas vezes.
+- 34 das 35 promessas testadas passam dentro do Hermes real. Pendente: tokenização de PII em trânsito (#20).
+- Próximos: comandos `/setup-motta-guardrails` e `/motta-guardrails-test` (#20), modelo de configuração por profile completo (#24), modo de falha e saúde (#22).

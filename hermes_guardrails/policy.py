@@ -1,100 +1,127 @@
-"""
-Per-project policy loader for Motta Guardrails.
+"""Policy loading and resolution.
 
-Policy files live at ~/.hermes/guardrails/<project>.yaml (or
-$HERMES_HOME/guardrails/<project>.yaml when HERMES_HOME is set). Each
-module is responsible for reading only the keys it cares about from the
-returned dict; this loader only handles file resolution, YAML parsing,
-and the top-level schema shape — it does not know about any specific
-module's config.
+The policy for the active Hermes profile lives at
+``<HERMES_HOME>/guardrails/policy.yaml``. It is re-read when the file changes
+(hot reload) and resolved per call for the current platform: top-level keys are
+the profile defaults, and ``platforms.<platform>`` overrides them (section by
+section, one level deep).
 
-Schema (top-level keys; all optional unless noted):
-
-    project: str                  # required, must match the filename stem
-    scope:
-      allowed_topics: [str]
-      forbidden_topics: [str]
-      canonical_fallback: str
-    cost:
-      ceiling_per_session_usd: float
-      ceiling_per_day_usd: float
-    judge:
-      enabled: bool
-      model: str
-      provider: str
-      threshold: float
-    channels:
-      <channel_name>:
-        <any of the above keys, overriding the project default for that channel>
+Every resolved policy carries ``_meta`` with the declared ``policy_version`` and
+a short hash of the effective content, which the engine stamps on each audit
+entry so a report can tell which policy was in force for every decision.
 """
 
-import os
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import logging
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 try:
     import yaml
-except ImportError:  # pragma: no cover - yaml is a Hermes core dependency already
+except ImportError:  # pragma: no cover - declared dependency
     yaml = None
 
-_REQUIRED_TOP_LEVEL = ("project",)
+from hermes_guardrails import paths
+
+logger = logging.getLogger("motta_guardrails.policy")
+
+# Sections that are not module configuration.
+RESERVED_KEYS = frozenset({"policy_version", "platforms", "channels", "_meta", "audit", "project"})
 
 
 class PolicyError(ValueError):
     pass
 
 
-def _guardrails_dir() -> Path:
-    hermes_home = os.environ.get("HERMES_HOME")
-    base = Path(hermes_home) if hermes_home else Path.home() / ".hermes"
-    return base / "guardrails"
+def policy_hash(policy: dict) -> str:
+    body = {k: v for k, v in policy.items() if k != "_meta"}
+    blob = json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 
-def policy_path(project: str) -> Path:
-    return _guardrails_dir() / f"{project}.yaml"
-
-
-def load_policy(project: str) -> dict:
+def parse(text: str, source: str = "<policy>") -> dict:
     if yaml is None:
-        raise PolicyError("PyYAML is not available in this environment")
-
-    path = policy_path(project)
-    if not path.exists():
-        raise PolicyError(f"No policy file for project '{project}' at {path}")
-
-    with open(path, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-
+        raise PolicyError("PyYAML is not installed")
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise PolicyError(f"{source}: invalid YAML: {exc}") from exc
     if not isinstance(data, dict):
-        raise PolicyError(f"Policy file {path} must contain a YAML mapping at the top level")
-
-    for key in _REQUIRED_TOP_LEVEL:
-        if key not in data:
-            raise PolicyError(f"Policy file {path} is missing required key '{key}'")
-
-    if data["project"] != project:
-        raise PolicyError(
-            f"Policy file {path} declares project='{data['project']}' but was loaded for '{project}'"
-        )
-
+        raise PolicyError(f"{source}: the policy must be a YAML mapping at the top level")
+    for key, value in data.items():
+        if key in ("platforms", "channels") and value is not None and not isinstance(value, dict):
+            raise PolicyError(f"{source}: '{key}' must be a mapping of platform name to overrides")
+        if key not in RESERVED_KEYS and value is not None and not isinstance(value, dict):
+            raise PolicyError(f"{source}: section '{key}' must be a mapping")
     return data
 
 
-def resolve_for_channel(policy: dict, channel: "str | None" = None) -> dict:
-    """Merge a channel-specific override on top of the project defaults.
-    Channel keys only override the top-level keys they explicitly set;
-    everything else falls back to the project default.
-    """
-    if not channel:
-        return policy
-    overrides = (policy.get("channels") or {}).get(channel)
-    if not overrides:
-        return policy
-    merged = dict(policy)
+def _merge_section(base: Any, override: Any) -> Any:
+    if isinstance(base, dict) and isinstance(override, dict):
+        merged = dict(base)
+        merged.update(override)
+        return merged
+    return copy.deepcopy(override)
+
+
+def resolve(policy: dict, platform: str | None = None) -> dict:
+    """Effective policy for ``platform``: profile defaults + ``platforms.<platform>``."""
+    effective = {k: copy.deepcopy(v) for k, v in policy.items() if k not in ("platforms", "channels")}
+    overrides = {}
+    for key in ("channels", "platforms"):  # "channels" is the pre-1.0 spelling
+        block = policy.get(key) or {}
+        if platform and isinstance(block.get(platform), dict):
+            overrides.update(block[platform])
     for key, value in overrides.items():
-        if key == "channels":
-            continue
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = {**merged[key], **value}
-        else:
-            merged[key] = value
-    return merged
+        effective[key] = _merge_section(effective.get(key), value)
+    effective["_meta"] = {
+        "policy_version": str(policy.get("policy_version") or ""),
+        "policy_hash": policy_hash(policy),
+        "platform": platform or "",
+    }
+    return effective
+
+
+@dataclass
+class PolicyStore:
+    """Hot-reloading reader for the profile's policy file."""
+
+    path_fn: Any = paths.policy_path
+    _cached: dict | None = None
+    _mtime: float | None = None
+    _path: Path | None = None
+    error: str | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def raw(self) -> dict:
+        path = Path(self.path_fn())
+        with self._lock:
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                self._cached, self._mtime, self._path, self.error = {}, None, path, None
+                return {}
+            if self._cached is not None and self._mtime == mtime and self._path == path:
+                return self._cached
+            try:
+                data = parse(path.read_text(encoding="utf-8"), str(path))
+                self.error = None
+            except (OSError, PolicyError) as exc:
+                self.error = str(exc)
+                logger.error("motta-guardrails: %s", exc)
+                data = {}
+            self._cached, self._mtime, self._path = data, mtime, path
+            return data
+
+    def resolve(self, platform: str | None = None) -> dict:
+        return resolve(self.raw(), platform)
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._cached = None

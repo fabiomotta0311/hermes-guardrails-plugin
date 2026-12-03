@@ -1,293 +1,220 @@
-"""Generate a non-technical compliance report (HTML) from the audit log.
+"""Compliance Report Exporter — an audit report a non-technical reader can parse.
 
-Reads ``~/.hermes/guardrails/audit/<project>.jsonl`` (the shared audit-log
-convention from docs/module-contract.md), optionally filters by date range,
-groups interception counts by rule/module, and renders a single
-self-contained HTML file (inline CSS only, no external assets) with a table
-of rule, count, first_seen, last_seen.
+Reads the profile's audit trail and produces, for a period:
 
-Design note: HTML was chosen deliberately over PDF for v1 because it needs
-zero new dependencies (uses only the stdlib). PDF export is a stretch goal
-per issue #15 and can be added later (e.g. via ``weasyprint``) as an
-alternative ``fmt='pdf'`` branch without changing this module's public
-contract.
+- headline numbers: interceptions enforced, issues recorded in audit-only mode,
+  guardrail errors;
+- what was intercepted, by safeguard and by rule, with first/last occurrence;
+- by delivery channel (platform);
+- which policy versions were in force;
+- the framework coverage of each safeguard (NeMo Guardrails rail, OWASP LLM Top 10).
+
+Formats: ``html`` (single self-contained file, inline CSS), ``md`` and ``json``.
+Languages: ``en`` and ``pt``. Uses only the standard library; reports are written to
+``<plugin-data>/reports/``. Run it with ``/guardrails report [days]``.
 """
+
+from __future__ import annotations
 
 import html
 import json
-import os
-from datetime import datetime, timezone
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 
+from hermes_guardrails import audit, paths
 
-def _audit_log_path(project: str) -> str:
-    return os.path.join(
-        os.path.expanduser("~"), ".hermes", "guardrails", "audit", f"{project}.jsonl"
-    )
+NAME = "compliance_report_exporter"
 
+COVERAGE = {
+    "scope_intent_guard": ("Input rail", "LLM01"),
+    "scope_intent_guard_embedding": ("Input rail", "LLM01"),
+    "prompt_leak_guard": ("Input + Output rail", "LLM07"),
+    "injection_guard": ("Input + Retrieval rail", "LLM01"),
+    "pii_guard": ("Input rail", "LLM02"),
+    "tool_call_guard": ("Execution rail", "LLM06"),
+    "cost_circuit_breaker": ("Execution rail", "LLM10"),
+    "response_guard": ("Output rail", "LLM05 / LLM09"),
+    "llm_judge": ("Output rail", "LLM09"),
+    "grounding_check": ("Retrieval rail", "LLM04 / LLM08"),
+}
 
-def _parse_timestamp(value):
-    """Best-effort parse of a timestamp field into a datetime, or None."""
-    if not value:
-        return None
-    if isinstance(value, (int, float)):
-        try:
-            return datetime.fromtimestamp(value, tz=timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            return None
-    if isinstance(value, str):
-        text = value.strip()
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-        try:
-            parsed = datetime.fromisoformat(text)
-        except ValueError:
-            return None
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed
-    return None
+LABELS = {
+    "en": {
+        "title": "Guardrails compliance report", "profile": "Agent profile", "period": "Period",
+        "generated": "Generated", "enforced": "Interceptions enforced",
+        "audit_only": "Issues recorded (audit-only, not blocked)", "errors": "Safeguard errors",
+        "by_module": "What was intercepted", "safeguard": "Safeguard", "rule": "Rule", "count": "Count",
+        "first": "First", "last": "Last", "by_platform": "By channel", "channel": "Channel",
+        "policies": "Policy versions in force", "version": "Version", "hash": "Fingerprint",
+        "coverage": "Framework coverage", "rail": "NeMo Guardrails rail", "owasp": "OWASP LLM Top 10",
+        "none": "No guardrail events in this period.",
+        "note": "Counts come from the plugin's append-only audit trail. Entries contain decisions and "
+                "metadata only, not conversation content.",
+    },
+    "pt": {
+        "title": "Relatório de conformidade dos guardrails", "profile": "Perfil do agente", "period": "Período",
+        "generated": "Gerado em", "enforced": "Interceptações aplicadas",
+        "audit_only": "Ocorrências registradas (modo auditoria, sem bloqueio)", "errors": "Erros de salvaguarda",
+        "by_module": "O que foi interceptado", "safeguard": "Salvaguarda", "rule": "Regra", "count": "Qtde",
+        "first": "Primeira", "last": "Última", "by_platform": "Por canal", "channel": "Canal",
+        "policies": "Versões de política em vigor", "version": "Versão", "hash": "Impressão digital",
+        "coverage": "Cobertura de frameworks", "rail": "Trilho NeMo Guardrails", "owasp": "OWASP LLM Top 10",
+        "none": "Nenhum evento de guardrail no período.",
+        "note": "As contagens vêm da trilha de auditoria append-only do plugin. As entradas contêm decisões e "
+                "metadados, não o conteúdo das conversas.",
+    },
+}
 
-
-def _load_entries(project: str):
-    """Read and parse every JSON line from the project's audit log.
-
-    Missing file or malformed lines are handled gracefully (empty report /
-    skipped line) rather than raising.
-    """
-    path = _audit_log_path(project)
-    entries = []
-    if not os.path.isfile(path):
-        return entries
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entries.append(json.loads(line))
-                except json.JSONDecodeError:
-                    continue
-    except OSError:
-        return []
-    return entries
-
-
-def _filter_by_date(entries, start_date=None, end_date=None):
-    if not start_date and not end_date:
-        return entries
-
-    start_dt = _parse_timestamp(start_date) if start_date else None
-    end_dt = _parse_timestamp(end_date) if end_date else None
-
-    filtered = []
-    for entry in entries:
-        ts = _parse_timestamp(entry.get("timestamp") or entry.get("ts"))
-        if ts is None:
-            # Can't evaluate the filter on an entry without a timestamp;
-            # exclude it rather than guess.
-            continue
-        if start_dt is not None and ts < start_dt:
-            continue
-        if end_dt is not None and ts > end_dt:
-            continue
-        filtered.append(entry)
-    return filtered
-
-
-def _group_by_rule(entries):
-    """Group entries by rule (falling back to module) and compute stats."""
-    groups = {}
-    for entry in entries:
-        key = entry.get("rule") or entry.get("module") or "unknown"
-        ts = _parse_timestamp(entry.get("timestamp") or entry.get("ts"))
-
-        stats = groups.setdefault(
-            key, {"count": 0, "first_seen": None, "last_seen": None}
-        )
-        stats["count"] += 1
-        if ts is not None:
-            if stats["first_seen"] is None or ts < stats["first_seen"]:
-                stats["first_seen"] = ts
-            if stats["last_seen"] is None or ts > stats["last_seen"]:
-                stats["last_seen"] = ts
-    return groups
-
-
-def _fmt_dt(dt):
-    if dt is None:
-        return "-"
-    return dt.strftime("%Y-%m-%d %H:%M:%S %Z").strip()
-
-
-def _render_html(project, start_date, end_date, groups):
-    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    period = f"{start_date or 'inicio'} a {end_date or 'hoje'}"
-
-    rows_html = ""
-    for rule in sorted(groups.keys()):
-        stats = groups[rule]
-        rows_html += f"""
-        <tr>
-          <td>{html.escape(str(rule))}</td>
-          <td class="num">{stats['count']}</td>
-          <td>{_fmt_dt(stats['first_seen'])}</td>
-          <td>{_fmt_dt(stats['last_seen'])}</td>
-        </tr>"""
-
-    if not rows_html:
-        rows_html = """
-        <tr>
-          <td colspan="4" class="empty">Nenhuma intercepcao encontrada para este projeto/periodo.</td>
-        </tr>"""
-
-    total = sum(stats["count"] for stats in groups.values())
-
-    return f"""<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-<meta charset="utf-8">
-<title>Relatorio de Conformidade - {html.escape(project)}</title>
-<style>
-  body {{ font-family: Arial, Helvetica, sans-serif; margin: 2rem; color: #1a1a1a; background: #fafafa; }}
-  h1 {{ font-size: 1.5rem; margin-bottom: 0.25rem; }}
-  .meta {{ color: #555; font-size: 0.9rem; margin-bottom: 1.5rem; }}
-  table {{ border-collapse: collapse; width: 100%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }}
-  th, td {{ padding: 0.6rem 0.8rem; border-bottom: 1px solid #e0e0e0; text-align: left; }}
-  th {{ background: #2c3e50; color: #fff; font-weight: 600; }}
-  td.num {{ text-align: right; font-weight: 600; }}
-  td.empty {{ text-align: center; color: #888; padding: 1.5rem; }}
-  tr:nth-child(even) {{ background: #f6f6f6; }}
-  .summary {{ margin-top: 1rem; font-size: 0.95rem; color: #333; }}
-  .footer {{ margin-top: 2rem; font-size: 0.8rem; color: #999; }}
-</style>
-</head>
-<body>
-  <h1>Relatorio de Conformidade</h1>
-  <div class="meta">
-    Projeto: <strong>{html.escape(project)}</strong> &nbsp;|&nbsp;
-    Periodo: <strong>{html.escape(period)}</strong> &nbsp;|&nbsp;
-    Gerado em: {generated_at}
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>Regra</th>
-        <th>Contagem</th>
-        <th>Primeira ocorrencia</th>
-        <th>Ultima ocorrencia</th>
-      </tr>
-    </thead>
-    <tbody>{rows_html}
-    </tbody>
-  </table>
-  <div class="summary">Total de intercepcoes: <strong>{total}</strong></div>
-  <div class="footer">Gerado automaticamente pelo Compliance Report Exporter (hermes-guardrails-plugin).</div>
-</body>
-</html>
-"""
-
-
-def generate_report(project: str, start_date=None, end_date=None, fmt: str = "html") -> str:
-    """Generate a human-readable compliance report for ``project``.
-
-    Reads the shared audit log, filters by ``start_date``/``end_date`` if
-    given (ISO-8601 strings or datetime objects), groups interception
-    counts by rule, and writes a self-contained report file.
-
-    Returns the path to the generated report file.
-
-    ``fmt`` only supports ``"html"`` today (self-contained, zero new
-    dependencies). ``"pdf"`` is a documented stretch goal — see module
-    docstring — and raises ``NotImplementedError`` for now rather than
-    silently producing the wrong format.
-    """
-    if fmt != "html":
-        raise NotImplementedError(
-            "Only fmt='html' is supported currently; PDF export is a "
-            "stretch goal (see module docstring) and can be added via "
-            "weasyprint without changing this function's signature."
-        )
-
-    entries = _load_entries(project)
-    entries = _filter_by_date(entries, start_date, end_date)
-    groups = _group_by_rule(entries)
-
-    report_html = _render_html(project, start_date, end_date, groups)
-
-    out_dir = os.path.join(
-        os.path.expanduser("~"), ".hermes", "guardrails", "reports"
-    )
-    os.makedirs(out_dir, exist_ok=True)
-
-    timestamp_slug = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out_path = os.path.join(out_dir, f"compliance_report_{project}_{timestamp_slug}.html")
-
-    with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(report_html)
-
-    return out_path
-
-
-MODULE = {
-    "name": "compliance_report_exporter",
-    # No hooks/middleware: this module is invoked directly (e.g. from a CLI
-    # or scheduled job) via generate_report(), not from the guardrails
-    # dispatch chain. It still follows the one-file-per-module contract.
-    "hooks": {},
-    "middleware": {},
+FRIENDLY = {
+    "scope_intent_guard": "Scope & Intent Guard", "scope_intent_guard_embedding": "Scope & Intent Guard (semantic)",
+    "prompt_leak_guard": "Prompt Leak Guard", "injection_guard": "Injection Guard", "pii_guard": "PII Guard",
+    "tool_call_guard": "Tool Call Guard", "cost_circuit_breaker": "Cost Circuit Breaker",
+    "response_guard": "Response Guard", "llm_judge": "LLM-as-Judge", "grounding_check": "Grounding Check",
 }
 
 
-if __name__ == "__main__":
-    import shutil
-    import tempfile
+def _profile_name() -> str:
+    return paths.hermes_home().name if paths.hermes_home().parent.name == "profiles" else "default"
 
-    _test_project = "compliance_report_exporter_selftest"
-    _audit_dir = os.path.join(os.path.expanduser("~"), ".hermes", "guardrails", "audit")
-    os.makedirs(_audit_dir, exist_ok=True)
-    _audit_path = os.path.join(_audit_dir, f"{_test_project}.jsonl")
 
-    _fake_lines = [
-        {"timestamp": "2024-01-10T09:00:00+00:00", "rule": "scope_intent_guard", "module": "scope_intent_guard", "project": _test_project},
-        {"timestamp": "2024-01-11T10:30:00+00:00", "rule": "scope_intent_guard", "module": "scope_intent_guard", "project": _test_project},
-        {"timestamp": "2024-01-12T08:15:00+00:00", "rule": "secrets_filter", "module": "secrets_filter", "project": _test_project},
-        {"timestamp": "2024-02-01T12:00:00+00:00", "rule": "secrets_filter", "module": "secrets_filter", "project": _test_project},
-        {"timestamp": "2024-03-01T12:00:00+00:00", "rule": "cost_guard", "module": "cost_guard", "project": _test_project},
+def build(days: int | None = 30, start: datetime | None = None, end: datetime | None = None) -> dict:
+    end = end or datetime.now(timezone.utc)
+    if start is None and days:
+        start = end - timedelta(days=days)
+    entries = [e for e in audit.read(start, end) if not e.get("evaluation")]
+    enforced = [e for e in entries if e.get("enforced")]
+    audit_only = [e for e in entries if not e.get("enforced") and e.get("action") in ("block", "replace", "flag")]
+    errors = [e for e in entries if e.get("action") == "error"]
+
+    rules: dict[tuple, dict] = {}
+    for e in entries:
+        if e.get("action") == "error":
+            continue
+        key = (e.get("module", ""), e.get("rule", ""), bool(e.get("enforced")))
+        row = rules.setdefault(key, {"module": key[0], "rule": key[1], "enforced": key[2], "count": 0,
+                                     "first": e.get("ts"), "last": e.get("ts")})
+        row["count"] += 1
+        row["first"] = min(row["first"] or e["ts"], e.get("ts") or row["first"])
+        row["last"] = max(row["last"] or e["ts"], e.get("ts") or row["last"])
+
+    platforms = Counter((e.get("platform") or "unknown") for e in enforced)
+    policies = defaultdict(lambda: {"count": 0})
+    for e in entries:
+        key = (e.get("policy_version") or "-", e.get("policy_hash") or "-")
+        policies[key]["count"] += 1
+    modules_seen = sorted({e.get("module") for e in entries if e.get("module")} | set(COVERAGE))
+    return {
+        "profile": _profile_name(),
+        "start": start.isoformat() if start else None,
+        "end": end.isoformat(),
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "totals": {"enforced": len(enforced), "audit_only": len(audit_only), "errors": len(errors),
+                   "events": len(entries)},
+        "rules": sorted(rules.values(), key=lambda r: (-r["count"], r["module"], r["rule"])),
+        "platforms": dict(platforms.most_common()),
+        "policies": [{"version": v, "hash": h, "events": d["count"]} for (v, h), d in policies.items()],
+        "errors_by_module": dict(Counter(e.get("module") for e in errors)),
+        "coverage": [{"module": m, "rail": COVERAGE[m][0], "owasp": COVERAGE[m][1]} for m in modules_seen
+                     if m in COVERAGE],
+    }
+
+
+def _day(ts: str | None) -> str:
+    return (ts or "")[:16].replace("T", " ")
+
+
+def render_markdown(report: dict, lang: str = "en") -> str:
+    L = LABELS.get(lang, LABELS["en"])
+    t = report["totals"]
+    lines = [f"# {L['title']}", "",
+             f"- **{L['profile']}:** {report['profile']}",
+             f"- **{L['period']}:** {_day(report['start'])} - {_day(report['end'])} (UTC)",
+             f"- **{L['generated']}:** {_day(report['generated'])} (UTC)", "",
+             f"| {L['enforced']} | {L['audit_only']} | {L['errors']} |", "|---|---|---|",
+             f"| {t['enforced']} | {t['audit_only']} | {t['errors']} |", "",
+             f"## {L['by_module']}", ""]
+    if report["rules"]:
+        lines += [f"| {L['safeguard']} | {L['rule']} | {L['count']} | {L['first']} | {L['last']} |",
+                  "|---|---|---|---|---|"]
+        for r in report["rules"]:
+            mark = "" if r["enforced"] else " (audit)"
+            lines.append(f"| {FRIENDLY.get(r['module'], r['module'])}{mark} | `{r['rule']}` | {r['count']} | "
+                         f"{_day(r['first'])} | {_day(r['last'])} |")
+    else:
+        lines.append(L["none"])
+    if report["platforms"]:
+        lines += ["", f"## {L['by_platform']}", "", f"| {L['channel']} | {L['count']} |", "|---|---|"]
+        lines += [f"| {p} | {n} |" for p, n in report["platforms"].items()]
+    lines += ["", f"## {L['policies']}", "", f"| {L['version']} | {L['hash']} | {L['count']} |", "|---|---|---|"]
+    lines += [f"| {p['version']} | `{p['hash']}` | {p['events']} |" for p in report["policies"]] or []
+    lines += ["", f"## {L['coverage']}", "", f"| {L['safeguard']} | {L['rail']} | {L['owasp']} |", "|---|---|---|"]
+    lines += [f"| {FRIENDLY.get(c['module'], c['module'])} | {c['rail']} | {c['owasp']} |" for c in report["coverage"]]
+    lines += ["", f"_{L['note']}_", ""]
+    return "\n".join(lines)
+
+
+def render_html(report: dict, lang: str = "en") -> str:
+    L = LABELS.get(lang, LABELS["en"])
+    e = html.escape
+    t = report["totals"]
+
+    def table(headers, rows):
+        head = "".join(f"<th>{e(h)}</th>" for h in headers)
+        body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
+        return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+
+    rules = [[e(FRIENDLY.get(r["module"], r["module"])) + ("" if r["enforced"] else " <small>(audit)</small>"),
+              f"<code>{e(r['rule'])}</code>", str(r["count"]), e(_day(r["first"])), e(_day(r["last"]))]
+             for r in report["rules"]]
+    sections = [
+        f"<h1>{e(L['title'])}</h1>",
+        f"<p><b>{e(L['profile'])}:</b> {e(report['profile'])} &nbsp;|&nbsp; <b>{e(L['period'])}:</b> "
+        f"{e(_day(report['start']))} &ndash; {e(_day(report['end']))} UTC &nbsp;|&nbsp; "
+        f"<b>{e(L['generated'])}:</b> {e(_day(report['generated']))} UTC</p>",
+        "<div class='cards'>"
+        f"<div class='card'><div class='n'>{t['enforced']}</div>{e(L['enforced'])}</div>"
+        f"<div class='card'><div class='n'>{t['audit_only']}</div>{e(L['audit_only'])}</div>"
+        f"<div class='card'><div class='n'>{t['errors']}</div>{e(L['errors'])}</div></div>",
+        f"<h2>{e(L['by_module'])}</h2>",
+        table([L["safeguard"], L["rule"], L["count"], L["first"], L["last"]], rules) if rules else f"<p>{e(L['none'])}</p>",
     ]
+    if report["platforms"]:
+        sections += [f"<h2>{e(L['by_platform'])}</h2>",
+                     table([L["channel"], L["count"]], [[e(p), str(n)] for p, n in report["platforms"].items()])]
+    sections += [f"<h2>{e(L['policies'])}</h2>",
+                 table([L["version"], L["hash"], L["count"]],
+                       [[e(p["version"]), f"<code>{e(p['hash'])}</code>", str(p["events"])] for p in report["policies"]]),
+                 f"<h2>{e(L['coverage'])}</h2>",
+                 table([L["safeguard"], L["rail"], L["owasp"]],
+                       [[e(FRIENDLY.get(c["module"], c["module"])), e(c["rail"]), e(c["owasp"])] for c in report["coverage"]]),
+                 f"<p class='note'>{e(L['note'])}</p>"]
+    style = ("body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;"
+             "padding:0 1rem;color:#1f2933}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}"
+             "table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{border:1px solid #d9e2ec;"
+             "padding:.45rem .6rem;text-align:left}th{background:#f0f4f8}.cards{display:flex;gap:1rem;margin:1rem 0}"
+             ".card{flex:1;border:1px solid #d9e2ec;border-radius:8px;padding:1rem}.n{font-size:2rem;font-weight:700}"
+             ".note{color:#52606d;font-size:.85rem;margin-top:2rem}code{font-size:.85rem}")
+    return (f"<!DOCTYPE html><html lang='{e(lang)}'><head><meta charset='utf-8'><title>{e(L['title'])}</title>"
+            f"<style>{style}</style></head><body>{''.join(sections)}</body></html>")
 
-    _backup = None
-    if os.path.isfile(_audit_path):
-        _backup = _audit_path + ".selftest-backup"
-        shutil.copy(_audit_path, _backup)
 
-    try:
-        with open(_audit_path, "w", encoding="utf-8") as fh:
-            for line in _fake_lines:
-                fh.write(json.dumps(line) + "\n")
+def generate_report(days: int | None = 30, fmt: str = "html", lang: str = "en", *, start=None, end=None) -> str:
+    """Build the report and write it under ``<plugin-data>/reports/``; returns the file path."""
+    report = build(days, start, end)
+    if fmt == "json":
+        body, ext = json.dumps(report, indent=2, ensure_ascii=False), "json"
+    elif fmt in ("md", "markdown"):
+        body, ext = render_markdown(report, lang), "md"
+    else:
+        body, ext = render_html(report, lang), "html"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    path = paths.sub_dir("reports") / f"compliance-report-{stamp}.{ext}"
+    path.write_text(body, encoding="utf-8")
+    return str(path)
 
-        # Full range.
-        out = generate_report(_test_project)
-        print(f"[selftest] full report -> {out}")
-        assert os.path.isfile(out)
 
-        # Filtered range: should only pick up the January entries.
-        out_filtered = generate_report(
-            _test_project, start_date="2024-01-01", end_date="2024-01-31"
-        )
-        print(f"[selftest] filtered report -> {out_filtered}")
-        assert os.path.isfile(out_filtered)
-
-        # Non-existent project: must not crash, empty report.
-        out_empty = generate_report("project_with_no_audit_log_yet")
-        print(f"[selftest] empty report -> {out_empty}")
-        assert os.path.isfile(out_empty)
-
-        print("[selftest] OK")
-    finally:
-        try:
-            os.remove(_audit_path)
-        except OSError:
-            pass
-        if _backup and os.path.isfile(_backup):
-            shutil.move(_backup, _audit_path)
+MODULE = {
+    "name": NAME,
+    "description": "Non-technical compliance report from the audit trail",
+    "phases": {},
+}
