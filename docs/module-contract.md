@@ -58,6 +58,7 @@ Within a phase, modules run by ascending `priority` (ties by name):
 |---|---|---|
 | 5 | self_protection (always on) | tool_pre |
 | 10 | cost_circuit_breaker | usage, input, llm_request, tool_pre |
+| 11 | taint_guard | input, tool_result, tool_pre |
 | 12 | secret_guard | input, llm_request, tool_request, tool_pre, tool_result, output |
 | 15 | pii_guard | input, llm_request, tool_request, output |
 | 20 | prompt_leak_guard | input, output |
@@ -65,7 +66,6 @@ Within a phase, modules run by ascending `priority` (ties by name):
 | 30 | scope_intent_guard | input |
 | 35 | scope_intent_guard_embedding | input |
 | 40 | tool_call_guard | tool_pre |
-| 45 | taint_guard | input, tool_result, tool_pre |
 | 60 | response_guard | output |
 | 70 | grounding_check | tool_result, output |
 | 80 | llm_judge | output |
@@ -74,7 +74,7 @@ Within a phase, modules run by ascending `priority` (ties by name):
 - `replace` updates `event.text`; later modules see the replaced text.
 - `rewrite` updates `event.request`; later modules see the rewritten request.
 
-Cheap deterministic checks run first; the judge (an extra model call) runs last
+Taint classification sees the original tool result before sanitization so classification remains consistent with injection policy. Cheap deterministic checks run first; the judge (an extra model call) runs last
 and only when nothing before it already replaced the answer's meaning.
 
 ## Decisions and the audit trail

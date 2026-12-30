@@ -43,3 +43,16 @@ def test_decisions_and_per_call_cost_are_emitted(monkeypatch):
 def test_emit_never_raises_without_otel_or_ctx():
     observability_bridge._ENGINE = None
     assert observability_bridge.emit_event("guardrails.decision", {"a": object()}) in ("otel", "local")
+
+
+def test_local_excerpt_does_not_enter_remote_metadata():
+    from hermes_guardrails.alerts import format_payload
+
+    record = {"module": "test", "rule": "test_record", "enforced": True,
+              "detail": {"excerpt": "synthetic local excerpt", "count": 2}}
+    attrs = observability_bridge.decision_attributes(record)
+    payload = format_payload(record, {"format": "json"})
+    assert attrs["guardrail.detail.count"] == 2
+    assert "guardrail.detail.excerpt" not in attrs
+    assert payload["detail"] == {"count": 2}
+    assert "excerpt" in record["detail"]  # no mutation of the audit chain record

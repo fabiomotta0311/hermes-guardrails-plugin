@@ -352,9 +352,18 @@ class Engine:
             entry["evaluation"] = True  # red-team / self-test traffic, excluded from compliance reports
         audit_cfg = event.section("audit")
         if audit_cfg.get("include_excerpts") and event.text:
-            from hermes_guardrails.modules.pii_guard import redact
+            # The audit step deliberately happens before any decision takes
+            # effect. Never rely on the later provider/output sanitization.
+            # Omit credential-bearing or unredactable excerpts entirely,
+            # independent of the Secret Guard's mode or configured types.
+            try:
+                from hermes_guardrails.modules.pii_guard import redact
+                from hermes_guardrails.modules.secret_guard import find
 
-            entry["detail"]["excerpt"] = redact(event.text)[0][:160]
+                if not find(event.text):
+                    entry["detail"]["excerpt"] = redact(event.text)[0][:160]
+            except Exception:
+                pass  # retain the metadata and the enforcement decision
         record = audit.write(entry)
         for sink in list(self.sinks):
             try:

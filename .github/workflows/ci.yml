@@ -21,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Oldest supported release (plugin.yaml requires_hermes floor) and upstream main.
-        hermes: ["v0.23.6", "main"]
+        # Oldest supported release, current stable release, and upstream main.
+        hermes: ["v0.23.6", "v1.1.2", "main"]
     env:
       HERMES_SRC: ${{ github.workspace }}/hermes-agent
       PY: ${{ github.workspace }}/hermes-agent/.venv/bin/python
@@ -57,6 +57,12 @@ jobs:
         timeout-minutes: 5
         working-directory: plugin
         run: $PY -u .github/scripts/validate_plugin.py
+
+      - name: Runtime plugin doctor (current stable release)
+        if: matrix.hermes == 'v1.1.2'
+        working-directory: plugin
+        run: |
+          "$HERMES_SRC/.venv/bin/hermes" plugins doctor --ci .
 
       - name: Tests
         working-directory: plugin

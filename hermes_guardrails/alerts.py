@@ -75,7 +75,9 @@ def format_payload(record: dict, cfg: dict) -> dict:
                 f"on {record.get('platform') or 'unknown channel'} (session {record.get('session_id') or '-'}, "
                 f"policy {record.get('policy_version') or record.get('policy_hash') or '-'})")
         return {"text": text}
-    return {k: v for k, v in record.items() if k != "detail"} | {"detail": record.get("detail", {})}
+    # Excerpts are an opt-in local audit feature, not outbound telemetry.
+    return {k: v for k, v in record.items() if k != "detail"} | {
+        "detail": {k: v for k, v in record.get("detail", {}).items() if k != "excerpt"}}
 
 
 def anchor(record: dict, cfg: dict) -> None:
