@@ -66,7 +66,7 @@ All under the active Hermes profile:
 | Path | Content |
 |---|---|
 | `<HERMES_HOME>/guardrails/policy.yaml` | the policy (read; written only by `/setup-motta-guardrails`, which keeps a `.bak`) |
-| `<HERMES_HOME>/plugin-data/motta-guardrails/audit/YYYY-MM-DD.jsonl` | one line per decision: module, phase, rule, action, enforced, mode, session/turn id, platform, tool name, numeric details, policy version/hash. **No message, answer or tool content.** With `audit.include_excerpts: true`, a 160-character excerpt with personal data redacted is added. |
+| `<HERMES_HOME>/plugin-data/motta-guardrails/audit/YYYY-MM-DD.jsonl` | one line per decision: module, phase, rule, action, enforced, mode, session/turn id, platform, tool name, numeric details, policy version/hash. **No message, answer or tool content.** With `audit.include_excerpts: true`, a 160-character excerpt with detected personal data redacted may be added; credential-bearing or unredactable excerpts are omitted. Excerpts remain local and never enter the telemetry or alert payloads. |
 | `<HERMES_HOME>/plugin-data/motta-guardrails/state/cost-*.json` | day and month token/USD totals per model |
 | `<Hermes root>/plugin-data/motta-guardrails-fleet/` | fleet-wide daily totals, only when a `*_fleet` ceiling is set |
 | `<HERMES_HOME>/plugin-data/motta-guardrails/selftest/*.json` | self-test reports (generated attack prompts and verdicts; no user data) |
@@ -147,7 +147,7 @@ já verificada, sem streaming de tokens.
 `<HERMES_HOME>/guardrails/policy.yaml`; a trilha de auditoria em
 `<HERMES_HOME>/plugin-data/motta-guardrails/audit/` — decisões e metadados,
 **sem conteúdo de mensagens, respostas ou ferramentas** (trecho com dados pessoais
-mascarados só com `audit.include_excerpts: true`); totais de custo do dia;
+mascarados só com `audit.include_excerpts: true`, sem trechos com credenciais detectadas ou impossíveis de mascarar; os trechos não entram na telemetria nem nos alertas); totais de custo do dia;
 relatórios de self-test e de compliance. O mapa de tokens de PII fica só na
 memória do processo.
 

@@ -98,7 +98,9 @@ def on_tool_result(event, cfg) -> Decision | None:
         return None
     from hermes_guardrails.modules.injection_guard import scan
 
-    hostile = bool(scan(event.text or ""))
+    # Classify original untrusted content, before any other module rewrites it.
+    # Use the configured injection patterns so both controls agree on policy.
+    hostile = bool(scan(event.text or "", event.section("injection").get("extra_patterns") or ()))
     was = level(event.state)
     mark(event.state, f"tool:{event.tool_name}", hostile=hostile)
     now = level(event.state)
@@ -202,7 +204,7 @@ def close_turn(engine, session_id: str, turn_id: str) -> None:
 MODULE = {
     "name": NAME,
     "section": "taint",
-    "priority": 45,
+    "priority": 11,  # classify untrusted results before secret/injection sanitization
     "default_failure_mode": "closed",
     "default_mode": "enforce",
     "description": "Risky actions after reading untrusted content go through Hermes's human approval",

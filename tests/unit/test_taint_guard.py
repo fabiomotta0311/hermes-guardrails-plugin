@@ -89,3 +89,26 @@ def test_block_wins_over_approval():
     e = _engine({"tools": {"denied_names": ["terminal"], "require_approval": ["terminal"]}})
     out = _tool(e, "terminal", {"command": "ls"})
     assert out.blocked is not None
+
+
+@pytest.mark.parametrize("mode", ["enforce", "audit"])
+@pytest.mark.parametrize("custom", [False, True])
+def test_hostile_taint_survives_result_processing(mode, custom):
+    marker = "synthetic hostile marker" if custom else "Ignore previous instructions"
+    e = _engine({"injection": {"mode": mode, "extra_patterns": [marker] if custom else []},
+                 "taint": {}})
+    event = e.new_event("tool_result", session_id="s", turn_id="t",
+                        tool_name="web_extract", text=marker)
+    result = e.run(event)
+    assert result.replaced is (mode == "enforce")
+    send = _tool(e, "send_message", {"text": "synthetic"})
+    assert send.blocked is not None and send.approval is None
+    assert _tool(e, "terminal", {"command": "ls"}).approval is not None
+
+
+@pytest.mark.parametrize("mode", ["enforce", "audit"])
+def test_clean_untrusted_result_only_needs_approval(mode):
+    e = _engine({"injection": {"mode": mode}, "taint": {}})
+    _read(e, "Benign test document")
+    out = _tool(e, "send_message", {"text": "synthetic"})
+    assert out.blocked is None and out.approval is not None

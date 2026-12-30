@@ -138,3 +138,40 @@ def test_policy_hash_changes_with_content():
 def test_policy_parse_rejects_wrong_shapes(bad):
     with pytest.raises(policy_mod.PolicyError):
         policy_mod.parse(bad)
+
+
+@pytest.mark.parametrize("phase", ["input", "tool_result", "output"])
+@pytest.mark.parametrize("secrets", [{}, {"mode": "off"}, {"types": ["jwt"]}])
+def test_credential_never_in_opt_in_excerpt_or_sink(phase, secrets):
+    from hermes_guardrails.modules import load_modules
+    from hermes_guardrails.modules.observability_bridge import decision_attributes
+
+    # Synthetic credential matching an existing detector, not a real key.
+    secret = "gh" + "p_" + "A" * 36
+    engine = _engine(
+        *load_modules(),
+        _mod("test_audit", "test_audit", 9, phase, lambda e, c: Decision.flag("test_audit")),
+        policy={"secrets": secrets, "test_audit": {}, "audit": {"include_excerpts": True}},
+    )
+    records = []
+    engine.sinks.append(records.append)
+    engine.evaluate(f"Example credential: {secret}", phase=phase)
+    assert records and audit.read()
+    assert secret not in json.dumps(audit.read())
+    assert secret not in json.dumps(records)
+    assert secret not in json.dumps([decision_attributes(r) for r in records])
+
+
+def test_unavailable_excerpt_sanitizer_omits_excerpt(monkeypatch):
+    from hermes_guardrails.modules import pii_guard
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("synthetic redaction error")
+
+    monkeypatch.setattr(pii_guard, "redact", unavailable)
+    engine = _engine(_mod("a", "a", 10, "input", lambda e, c: Decision.block("x", "no")),
+                     policy={"a": {}, "audit": {"include_excerpts": True}})
+    outcome = engine.evaluate("synthetic message")
+    assert outcome.blocked is not None
+    [entry] = audit.read()
+    assert "excerpt" not in entry["detail"]

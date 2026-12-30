@@ -88,7 +88,7 @@ def decision_attributes(record: dict) -> dict:
         "gen_ai.tool.name": record.get("tool_name"),
     }
     for key, value in detail.items():
-        if isinstance(value, (bool, int, float, str)):
+        if key != "excerpt" and isinstance(value, (bool, int, float, str)):
             attrs[f"guardrail.detail.{key}"] = value
     return attrs
 
