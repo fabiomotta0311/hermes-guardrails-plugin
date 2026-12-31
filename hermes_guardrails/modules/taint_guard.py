@@ -93,8 +93,12 @@ def on_input(event, cfg) -> Decision | None:
     return None
 
 
+def is_untrusted_tool(tool_name: str, cfg: dict) -> bool:
+    return _match(tool_name, cfg.get("untrusted_tools", DEFAULT_UNTRUSTED))
+
+
 def on_tool_result(event, cfg) -> Decision | None:
-    if not _match(event.tool_name, cfg.get("untrusted_tools", DEFAULT_UNTRUSTED)):
+    if not is_untrusted_tool(event.tool_name, cfg):
         return None
     from hermes_guardrails.modules.injection_guard import scan
 

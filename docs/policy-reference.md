@@ -69,6 +69,7 @@ prompt_leak:
 injection:
   mode: enforce
   scan_user_input: true
+  envelope: false                  # opt-in JSON provenance label for untrusted tool results
 
 secrets:                            # credentials: blocked in tool calls, masked everywhere else
   restore_tools: []                 # opt-in: local tools that may receive the real value behind a mask
@@ -176,3 +177,21 @@ Before 1.0 each policy was `~/.hermes/guardrails/<project>.yaml` with a
 `project:` key and `channels:` overrides. If `policy.yaml` does not exist and
 exactly one such file does, it is loaded (with a notice in `/guardrails status`);
 `channels` is read as `platforms`. Rename the file to `policy.yaml` to finish.
+
+
+### Optional untrusted-result envelope
+
+Set `injection.envelope: true` explicitly to label results from tools matching
+`taint.untrusted_tools` (its built-in untrusted-tool patterns apply if no list is
+configured). With injection enforcement enabled, otherwise-allowed results are
+returned as a JSON object with `trust: "untrusted"`, a provenance notice, and
+the content as a string; existing detection, withholding, and Unicode stripping
+still apply. Audit mode records the proposed decision without changing the tool
+result; off and deferred scanning remain unchanged.
+
+This is a model-facing provenance cue, not a sandbox or an HTML sanitizer.
+It does not guarantee a model will ignore instructions, and does not replace
+taint/approval gates or improve the detector's ability to recognize attacks.
+Because it changes the shape of tool output, keep it off for consumers that
+require the original JSON/text schema. Hidden HTML/CSS removal and partial
+redaction are separate, not implemented by this option.
