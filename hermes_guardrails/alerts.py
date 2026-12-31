@@ -1,20 +1,21 @@
 """Operator alerts: "get notified automatically when it strays".
 
-Opt-in. When the policy has an ``alerts.webhook_url``, every enforced decision
+Opt-in. When the policy has ``alerts.enabled: true`` and the active Hermes profile
+has the optional secret ``MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL``, every enforced decision
 (and every guardrail error) is POSTed to that URL from a background thread, so
 the agent never waits on it. The payload carries the decision metadata only
 (module, rule, action, platform, session id, policy version) — never message,
 answer or tool content.
 
     alerts:
-      webhook_url: https://hooks.slack.com/services/...   # or any HTTPS endpoint
+      enabled: true             # destination is a host-managed secret
       format: slack            # slack ({"text": ...}) | json (the decision record)
       min_action: block        # block | replace | flag  (flag = everything recorded)
       modules: []              # optional allowlist of module names
       include_audit_mode: false
 
 This is the plugin's only outbound network call, and it only happens when you
-configure a webhook URL.
+explicitly enable a webhook and configure its URL through Hermes's secret service.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import logging
 import queue
 import threading
 import urllib.request
+from urllib.parse import urlsplit
 
 logger = logging.getLogger("motta_guardrails.alerts")
 
@@ -31,17 +33,68 @@ _RANK = {"flag": 0, "note": 0, "approve": 1, "replace": 1, "block": 2, "error": 
 _QUEUE: "queue.Queue[tuple[str, bytes, dict]]" = queue.Queue(maxsize=500)
 _WORKER: threading.Thread | None = None
 _LOCK = threading.Lock()
+ALERT_URL_ENV = "MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL"
+ANCHOR_URL_ENV = "MOTTA_GUARDRAILS_AUDIT_ANCHOR_WEBHOOK_URL"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # never resend a credential-bearing URL or payload to another destination
+
+
+def _valid_webhook_url(value) -> bool:
+    if not isinstance(value, str) or not value or any(ord(c) <= 32 or ord(c) == 127 for c in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port  # force malformed port validation
+        return bool(parsed.scheme == "https" and parsed.hostname and parsed.username is None
+                    and parsed.password is None and not parsed.fragment and "#" not in value
+                    and "\\" not in parsed.netloc and "%" not in parsed.netloc
+                    and (port is None or 0 < port <= 65535))
+    except ValueError:
+        return False
+
+
+def _configured_destination(cfg: dict, *, flag: str, legacy: str, env: str) -> str | None:
+    # Never reuse or copy a URL from policy files: migration is an operator action.
+    if cfg.get(legacy):
+        logger.warning("motta-guardrails: legacy webhook configuration disabled; migrate %s to Hermes secret %s and remove the old policy URL", legacy, env)
+        return None
+    if cfg.get(flag) is not True:
+        return None
+    try:
+        from agent.secret_scope import get_secret
+        url = get_secret(env)
+    except Exception:
+        logger.warning("motta-guardrails: webhook skipped; profile secret lookup unavailable")
+        return None
+    if not _valid_webhook_url(url):
+        logger.warning("motta-guardrails: webhook skipped; configure a valid HTTPS destination using Hermes secret %s", env)
+        return None
+    return url
+
+
+def _send(url: str, body: bytes, headers: dict) -> None:
+    # This may run after the profile turn has ended: the destination was resolved
+    # in the producer's active scope. Never retrieve credentials on this thread.
+    if not _valid_webhook_url(url):
+        logger.warning("motta-guardrails: webhook delivery skipped; invalid destination")
+        return
+    try:
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        with urllib.request.build_opener(_NoRedirect()).open(req, timeout=5) as resp:
+            resp.read(0)
+    except Exception:
+        # HTTP errors and request exceptions may render credential-bearing URLs.
+        logger.warning("motta-guardrails: webhook delivery failed")
 
 
 def _worker() -> None:
     while True:
         url, body, headers = _QUEUE.get()
         try:
-            req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310 - operator-configured URL
-                resp.read(0)
-        except Exception as exc:
-            logger.warning("motta-guardrails: alert webhook failed: %s", exc)
+            _send(url, body, headers)
         finally:
             _QUEUE.task_done()
 
@@ -55,7 +108,7 @@ def _ensure_worker() -> None:
 
 
 def should_alert(record: dict, cfg: dict) -> bool:
-    if not cfg.get("webhook_url"):
+    if cfg.get("enabled") is not True:
         return False
     action = record.get("action", "")
     if action != "error" and not record.get("enforced") and not cfg.get("include_audit_mode"):
@@ -81,13 +134,20 @@ def format_payload(record: dict, cfg: dict) -> dict:
 
 
 def anchor(record: dict, cfg: dict) -> None:
-    """Publish the chain head every ``anchor_every`` entries to ``audit.anchor_webhook`` (opt-in)."""
-    url = cfg.get("anchor_webhook")
-    every = int(cfg.get("anchor_every", 100) or 100)
-    if not url or not record.get("seq") or int(record["seq"]) % every:
+    """Publish the chain head every ``anchor_every`` entries (explicit opt-in)."""
+    if cfg.get("anchor_webhook"):
+        _configured_destination(cfg, flag="anchor_enabled", legacy="anchor_webhook", env=ANCHOR_URL_ENV)
         return
-    if not str(url).startswith("https://"):
-        logger.warning("motta-guardrails: audit.anchor_webhook must be https://; anchor skipped")
+    if cfg.get("anchor_enabled") is not True or not record.get("seq") or not record.get("hash"):
+        return
+    every = cfg.get("anchor_every", 100)
+    if isinstance(every, bool) or not isinstance(every, int) or every <= 0:
+        logger.warning("motta-guardrails: audit anchor skipped; anchor_every must be a positive integer")
+        return
+    if int(record["seq"]) % every:
+        return
+    url = _configured_destination(cfg, flag="anchor_enabled", legacy="anchor_webhook", env=ANCHOR_URL_ENV)
+    if url is None:
         return
     body = json.dumps({"plugin": "motta-guardrails", "seq": record["seq"], "hash": record.get("hash"),
                        "ts": record.get("ts")}).encode("utf-8")
@@ -107,11 +167,13 @@ def make_sink(policy_for):
         if record.get("evaluation"):
             return
         cfg = policy.get("alerts") or {}
+        if cfg.get("webhook_url"):
+            _configured_destination(cfg, flag="enabled", legacy="webhook_url", env=ALERT_URL_ENV)
+            return
         if not should_alert(record, cfg):
             return
-        url = str(cfg["webhook_url"])
-        if not url.startswith("https://") and not url.startswith("http://localhost"):
-            logger.warning("motta-guardrails: alerts.webhook_url must be https://; alert skipped")
+        url = _configured_destination(cfg, flag="enabled", legacy="webhook_url", env=ALERT_URL_ENV)
+        if url is None:
             return
         body = json.dumps(format_payload(record, cfg), default=str).encode("utf-8")
         _ensure_worker()

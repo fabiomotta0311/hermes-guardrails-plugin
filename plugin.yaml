@@ -22,6 +22,8 @@ provides_hooks:
   - post_auxiliary_call
 optional_env:
   - MOTTA_GUARDRAILS_AUDIT_KEY
+  - MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL
+  - MOTTA_GUARDRAILS_AUDIT_ANCHOR_WEBHOOK_URL
 config_schema:
   preset:
     type: str

@@ -124,12 +124,12 @@ self_protection:                    # always on; `mode: off` is the only way to 
   extra_paths: ["/srv/agent/allowlist.txt"]
 
 alerts:
-  webhook_url: https://hooks.slack.com/services/XXX   # optional; the only outbound call
+  enabled: false                    # opt in explicitly; set MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL via Hermes secrets
   format: slack
   min_action: block
 
 audit:
-  anchor_webhook: https://anchor.example/motta   # optional: publish the chain head every N entries
+  anchor_enabled: false             # opt in explicitly; set MOTTA_GUARDRAILS_AUDIT_ANCHOR_WEBHOOK_URL via Hermes secrets
   anchor_every: 100
   include_excerpts: false           # true adds a PII-redacted 160-char excerpt when no credential is detected
 
@@ -195,3 +195,10 @@ taint/approval gates or improve the detector's ability to recognize attacks.
 Because it changes the shape of tool output, keep it off for consumers that
 require the original JSON/text schema. Hidden HTML/CSS removal and partial
 redaction are separate, not implemented by this option.
+
+
+### Migrate older webhook configurations
+
+Webhook destinations may themselves be credentials. In each intended Hermes profile, configure the optional secret `MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL` for operator alerts and/or `MOTTA_GUARDRAILS_AUDIT_ANCHOR_WEBHOOK_URL` for audit anchoring using Hermes's secret configuration (in the intended profile's own Hermes-managed secret source; for a local `.env` source, the operator configures the variables in that profile's `$HERMES_HOME/.env`, not `guardrails/policy.yaml`). Enable the corresponding `alerts.enabled: true` or `audit.anchor_enabled: true` flag, and remove any old `alerts.webhook_url` or `audit.anchor_webhook` value from policy/configuration, including platform overrides and retained backups. Do not paste these URLs into chat, diagnostics or issue reports. Rotate previously exposed credentials as appropriate.
+
+An old nonempty direct URL disables that webhook with a migration warning; it is never copied or used automatically. A secret by itself does not enable outbound delivery. Only valid HTTPS destinations are accepted; redirects are not followed. The destination is resolved in the active profile before it is queued for the worker. Missing/unavailable secrets or transport errors skip delivery with sanitized diagnostics instead of changing a guardrail decision or inserting a credential into audit data.

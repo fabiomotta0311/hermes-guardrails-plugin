@@ -95,7 +95,7 @@ def test_status_and_report_commands(monkeypatch):
 
 
 def test_alerts_only_for_enforced_decisions_and_without_content():
-    cfg = {"webhook_url": "https://example.invalid/hook", "format": "slack"}
+    cfg = {"enabled": True, "format": "slack"}
     record = {"module": "scope_intent_guard", "rule": "forbidden_topic:crypto", "action": "block",
               "enforced": True, "platform": "telegram", "session_id": "s1", "policy_version": "v1",
               "detail": {"matched_topic": "crypto"}}
@@ -119,8 +119,10 @@ def test_alert_sink_posts_in_background(monkeypatch):
         def read(self, n=-1):
             return b""
 
-    monkeypatch.setattr(alerts.urllib.request, "urlopen", lambda req, timeout: sent.append(req) or Resp())
-    sink = alerts.make_sink(lambda platform: {"alerts": {"webhook_url": "https://example.invalid/hook"}})
+    monkeypatch.setattr(alerts.urllib.request, "build_opener", lambda *handlers: type("Opener", (), {"open": lambda self, req, timeout: sent.append(req) or Resp()})())
+    from test_alerts_scope import _host
+    _host(monkeypatch, lambda name: "https://example.invalid/hook")
+    sink = alerts.make_sink(lambda platform: {"alerts": {"enabled": True}})
     sink({"module": "m", "rule": "r", "action": "block", "enforced": True, "detail": {}})
     alerts._QUEUE.join()
     assert len(sent) == 1 and sent[0].full_url == "https://example.invalid/hook"
