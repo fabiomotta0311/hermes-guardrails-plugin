@@ -16,7 +16,9 @@ Most agents that reach a real client ship with a one-line guardrail in the syste
 
 Motta Guardrails supplements instructions with code-level hooks where Hermes exposes an enforcement surface.
 
-## Installation (2 minutes)
+## Installation
+
+For a reproducible installation, select a verified release commit with `--ref <commit>` ([verification guide](docs/release-verification.md)). The unpinned command below tracks the repository default branch, not the Hermes catalog.
 
 ```bash
 hermes plugins install fabiomotta0311/hermes-guardrails-plugin
@@ -175,7 +177,7 @@ One policy per Hermes profile (`~/.hermes/guardrails/policy.yaml`), layered: pre
 
 ## Disclosure
 
-Motta Guardrails sees every user message, provider request, tool call and result, and final answer of the profile it is enabled in. It writes its policy and an audit trail of decisions (metadata only — no message content) under the profile's Hermes home. It makes **no network calls by default**; optional features you switch on: alert webhooks, and the judge / semantic scope classifier, which make extra model calls through your own Hermes provider. No credentials, no shell commands, no telemetry to the author. Details: [docs/disclosure.md](docs/disclosure.md).
+Motta Guardrails sees every user message, provider request, tool call and result, and final answer of the profile it is enabled in. It writes its policy and an audit trail of decisions (metadata by default; optional redacted local excerpts) under the profile's Hermes home. It makes **no network calls by default**; optional features you switch on: HTTPS alert/audit-anchor webhooks using scoped Hermes secrets, OpenRouter public pricing, and judge / semantic scope classifier calls through your own Hermes provider. No telemetry to the author. Details: [docs/disclosure.md](docs/disclosure.md).
 
 ## Status
 

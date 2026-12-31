@@ -16,7 +16,9 @@ A maioria dos agentes que chegam no cliente final têm guardrail de uma linha no
 
 Motta Guardrails complementa as instruções com hooks de código nos pontos de controle disponíveis no Hermes.
 
-## Instalação (2 minutos)
+## Instalação
+
+Para uma instalação reproduzível, selecione o commit de release verificado com `--ref <commit>` ([guia de verificação](docs/release-verification.md)). O comando sem referência abaixo instala a branch padrão do repositório, não o catálogo Hermes.
 
 ```bash
 hermes plugins install fabiomotta0311/hermes-guardrails-plugin
@@ -175,7 +177,7 @@ Uma política por profile do Hermes (`~/.hermes/guardrails/policy.yaml`), em cam
 
 ## Disclosure
 
-O Motta Guardrails vê toda mensagem do usuário, requisição ao provedor, chamada e resultado de ferramenta e resposta final do profile em que está ativo. Grava sua política e uma trilha de auditoria de decisões (só metadados — sem conteúdo das mensagens) no Hermes home do profile. **Não faz chamadas de rede por padrão**; opcionais que você liga: webhooks de alerta e o judge / classificador semântico de escopo, que fazem chamadas extras de modelo pelo seu próprio provedor no Hermes. Sem credenciais, sem comandos de shell, sem telemetria para o autor. Detalhes: [docs/disclosure.md](docs/disclosure.md).
+O Motta Guardrails vê toda mensagem do usuário, requisição ao provedor, chamada e resultado de ferramenta e resposta final do profile em que está ativo. Grava sua política e uma trilha de auditoria de decisões (metadados por padrão; trechos locais mascarados apenas se habilitados) no Hermes home do profile. **Não faz chamadas de rede por padrão**; opcionais que você liga: webhooks HTTPS de alerta/âncora com segredos isolados por perfil, preços públicos do OpenRouter e chamadas extras do judge/classificador semântico pelo seu próprio provedor no Hermes. Sem telemetria para o autor. Detalhes: [docs/disclosure.md](docs/disclosure.md).
 
 ## Status
 

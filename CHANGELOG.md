@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0 — 2026-12-31
+
+### Security and privacy
+- Preserve classification of the original untrusted tool result before sanitization; redact or omit sensitive optional audit excerpts (#58).
+- Add an opt-in untrusted-result envelope (`injection.envelope: true`) to label benign tool output. This is a defense-in-depth signal, not HTML/CSS sanitization or a guarantee against injection (#60, partial #44).
+- Resolve the optional audit HMAC key through the active Hermes profile only. Refused or unavailable lookup never silently downgrades an existing keyed chain; missed writes are reported and verification may be incomplete (#62).
+- Resolve optional HTTPS alert and audit-anchor destinations through the active Hermes profile secret service; require explicit boolean opt-in and reject redirects (#63).
+
+### Upgrade note
+Legacy `alerts.webhook_url` and `audit.anchor_webhook` policy fields no longer enable delivery. See [policy reference](docs/policy-reference.md) for profile-scoped destination setup and cleanup of old config and backups. Default operation remains network-free. Do not copy old secret URLs into new policy files or logs.
+
+### Release evidence
+- Validate on Hermes v0.23.6, v1.1.2 and upstream main; native immutable Git install and Doctor on v1.1.2 in an isolated, credential-free test home (#61).
+- Produce exact-commit native source archive, SHA256SUMS and release-evidence.json; see [release verification](docs/release-verification.md).
+- Private vulnerability reporting is available through [SECURITY.md](SECURITY.md). These checks are not a security audit, compliance certification or catalog approval. Desktop runtime and Windows cross-process audit locking have not been verified in this release gate.
+
 ## 1.1.0 — 2026-12-03
 
 Closes the gaps found comparing against every guardrail, privacy, cost and
@@ -42,7 +58,7 @@ security plugin in the Hermes catalog, and goes further on each.
 
 ## 1.0.0 — 2026-12-03
 
-First release for the Hermes plugin catalog. The cockpit was rebuilt on
+Initial catalog-oriented implementation (historical development notes, not evidence of a published tag). The cockpit was rebuilt on
 Hermes's native extension points and every README promise is now proven by an
 integration test that runs the real Hermes agent loop.
 

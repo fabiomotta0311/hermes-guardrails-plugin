@@ -15,7 +15,7 @@ Everything needed to list Motta Guardrails in the Hermes plugin catalog
    ```
 
    Expected: every check passes, `security scan — safe`, no warnings.
-3. Confirm CI is green for that commit (Hermes `v0.23.6` and `main`).
+3. Confirm CI is green for that commit (Hermes `v0.23.6`, `v1.1.2` and `main`, including the native install and Doctor on v1.1.2).
 4. The PR must come from the repository owner (rule 5).
 
 ## `plugin-catalog/motta-guardrails.yaml`
@@ -26,18 +26,20 @@ name: motta-guardrails
 repo: https://github.com/fabiomotta0311/hermes-guardrails-plugin
 sha: <40-character commit sha>
 title: "Motta Guardrails"
-description: "Guardrails cockpit for Hermes Agent: one per-profile policy enforced from native hooks — scope/intent, prompt-injection (direct, indirect, multi-turn, encoded), prompt-leak, credential and PII protection in transit, tool-call policy with human approval after untrusted content, self-protection, cost ceilings (session/day/month/fleet), response guard, LLM-as-judge and grounding — with a tamper-evident audit trail, compliance reports, adversarial self-test, end-to-end injection drill, policy backtesting and a Desktop/web cockpit. Disclosure — sees every user message, provider request, tool call and result, and final answer in the profile where it is enabled. Per policy it can answer without calling the LLM, refuse tool calls or send them to Hermes's own approval gate (it never approves anything), replace tool results or the final answer (transform_llm_output registered with hold_stream, so replies arrive whole instead of streamed), tokenise personal data and mask credentials in provider requests (restoring PII only into local tools), set tool_choice none after a spending ceiling, and refuse agent attempts to edit or disable its own policy, data or plugin files and Hermes's config.yaml/.env. Writes its policy to `$HERMES_HOME/guardrails/policy.yaml` (only through /setup-motta-guardrails, keeping a .bak) and, under `$HERMES_HOME/plugin-data/motta-guardrails/`, a hash-chained audit trail of decisions (metadata only, no message content), cost totals, self-test, drill, backtest and compliance reports; fleet-wide cost totals under `<Hermes root>/plugin-data/motta-guardrails-fleet/` only when a fleet ceiling is set. The injection drill writes test documents to a temp folder and deletes them after each scenario, and queues its task with ctx.inject_message only where Hermes allows it. Backtesting reads the profile's history read-only through persistence_assembly. Makes no network calls by default; opt-in: alert and audit-anchor webhooks to HTTPS destination secrets resolved in the active Hermes profile (explicit policy flags, metadata only, no redirects), OpenRouter's public price list (cost.pricing_source: openrouter, once a day), and judge / semantic scope checks through ctx.llm with your own provider. Ships a Desktop half (disabled until you enable it) and a web dashboard tab reading the plugin's own /api/plugins/motta-guardrails routes. Optional audit HMAC key MOTTA_GUARDRAILS_AUDIT_KEY and webhook destinations MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL / MOTTA_GUARDRAILS_AUDIT_ANCHOR_WEBHOOK_URL via Hermes secrets. No shell commands, subprocesses or telemetry to the author."
+description: "Guardrails cockpit for Hermes Agent: one per-profile policy enforced from native hooks — scope/intent, prompt-injection (direct, indirect, multi-turn, encoded), prompt-leak, credential and PII protection in transit, tool-call policy with human approval after untrusted content, self-protection, cost ceilings (session/day/month/fleet), response guard, LLM-as-judge and grounding — with a tamper-evident audit trail, compliance reports, adversarial self-test, end-to-end injection drill, policy backtesting and a Desktop/web cockpit. Disclosure — sees every user message, provider request, tool call and result, and final answer in the profile where it is enabled. Per policy it can answer without calling the LLM, refuse tool calls or send them to Hermes's own approval gate (it never approves anything), replace tool results or the final answer (transform_llm_output registered with hold_stream, so replies arrive whole instead of streamed), tokenise personal data and mask credentials in provider requests (restoring PII only into local tools), set tool_choice none after a spending ceiling, and refuse agent attempts to edit or disable its own policy, data or plugin files and Hermes's config.yaml/.env. Writes its policy to `$HERMES_HOME/guardrails/policy.yaml` (only through /setup-motta-guardrails, keeping a .bak) and, under `$HERMES_HOME/plugin-data/motta-guardrails/`, a hash-chained audit trail of decisions (metadata by default; optional local 160-character redacted excerpts with detected credential-bearing or unredactable excerpts omitted; never in telemetry or alerts), cost totals, self-test, drill, backtest and compliance reports; fleet-wide cost totals under `<Hermes root>/plugin-data/motta-guardrails-fleet/` only when a fleet ceiling is set. The injection drill writes test documents to a temp folder and deletes them after each scenario, and queues its task with ctx.inject_message only where Hermes allows it. Backtesting reads the profile's history read-only through persistence_assembly. Makes no network calls by default; opt-in: alert and audit-anchor webhooks to HTTPS destination secrets resolved in the active Hermes profile (explicit policy flags, metadata only, no redirects), OpenRouter's public price list (cost.pricing_source: openrouter, once a day), and judge / semantic scope checks through ctx.llm with your own provider. Ships a Desktop half (disabled until you enable it) and a web dashboard tab reading the plugin's own /api/plugins/motta-guardrails routes. Optional audit HMAC key MOTTA_GUARDRAILS_AUDIT_KEY and webhook destinations MOTTA_GUARDRAILS_ALERT_WEBHOOK_URL / MOTTA_GUARDRAILS_AUDIT_ANCHOR_WEBHOOK_URL via Hermes secrets. No shell commands, subprocesses or telemetry to the author."
 maintainer: fabiomotta0311
 tier: community
 category: tools
 requires_hermes: ">=0.23.6"
 docs_url: https://github.com/fabiomotta0311/hermes-guardrails-plugin#readme
-version: "1.1.0"
+version: "1.2.0"
 readme: true
-platforms: []
+platforms: [linux]
 screenshots:
   - https://raw.githubusercontent.com/fabiomotta0311/hermes-guardrails-plugin/<sha>/docs/screenshots/cockpit-web-dashboard.png
 known_issues:
+  - "CI validates Linux; Windows cross-process audit locking and real Desktop runtime were not verified."
+  - "The opt-in untrusted result envelope is a label, not HTML/CSS sanitization or an injection guarantee."
   - "USD spend ceilings need per-model prices in the policy (cost.prices) or pricing_source: openrouter; token ceilings work without them."
   - "Hermes auxiliary calls (title generation, context compression) have no request seam yet, so PII/credentials in them cannot be tokenised; see docs/upstream-hook-request.md."
 capabilities:
@@ -84,6 +86,7 @@ capabilities:
 >
 > **Disclosure (rule 13):** as in the entry description above and `docs/disclosure.md`.
 >
-> **Evidence:** 240 tests, including integration tests that drive the real Hermes
-> agent loop for every README claim; CI against Hermes v0.23.6 and `main`;
-> `hermes plugins validate` passes (security scan `safe`, desktop surface OK).
+> **Evidence:** use the exact release commit and its linked CI results, including
+> scripted Hermes loop integration tests, the native immutable Git install,
+> Doctor on v1.1.2, and catalog validator. CI does not mean independent
+> security certification, real Desktop runtime validation, or catalog approval.
