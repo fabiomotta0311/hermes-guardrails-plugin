@@ -4,17 +4,17 @@
 
 # Motta Guardrails
 
-If you're putting an AI agent in front of real clients, you need certainty — not hope — that it will stay on-script, protect customer data, and never blow through budget. When it doesn't, the cost isn't a bug report, it's legal exposure or a client relationship. Motta Guardrails gives you that certainty: one control panel where you define what your agent can and can't do, get notified automatically when it strays, and hand your own client's legal or compliance team a report proving it's under control — not just a promise that it is.
+Motta Guardrails adds configurable, code-level checks and operational visibility to Hermes Agent. It helps teams detect and mitigate out-of-scope behavior, sensitive-data exposure and unexpected costs; it does not guarantee safety, compliance or a hard financial cap.
 
 *For engineers: guardrails for agents that ship. Not for agents that demo.*
 
-A single cockpit inside Hermes Agent for everything the market already calls "Guardrails" — scope, PII, injection, system prompt leakage, cost, LLM-as-judge, and continuous adversarial self-testing. Configured per project, with coverage mapped to the reference frameworks (NeMo Guardrails, OWASP LLM Top 10) — not a pile of disconnected scripts hoping it holds in production.
+A single cockpit inside Hermes Agent for everything the market already calls "Guardrails" — scope, PII, injection, system prompt leakage, cost, LLM-as-judge, and continuous adversarial self-testing. Configured per project, with controls mapped to the reference frameworks (NeMo Guardrails, OWASP LLM Top 10) — not a pile of disconnected scripts hoping it holds in production.
 
 ## Why this exists
 
 Most agents that reach a real client ship with a one-line guardrail in the system prompt: *"don't talk about X."* That's not control, that's a suggestion — the model follows it until it doesn't, and when that happens in production, it's legal exposure, not just a bug.
 
-Motta Guardrails replaces suggestion with enforcement: code-level hooks in the agent's lifecycle, not natural-language instructions the model itself can override under pressure.
+Motta Guardrails supplements instructions with code-level hooks where Hermes exposes an enforcement surface.
 
 ## Installation (2 minutes)
 
@@ -23,7 +23,7 @@ hermes plugins install fabiomotta0311/hermes-guardrails-plugin
 hermes plugins enable motta-guardrails
 ```
 
-Then, once per project (each project or client is its own [Hermes profile](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/profiles.md), so policies and audit trails never mix):
+Then, once per project (each project or client is its own [Hermes profile](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/profiles.md), so you can keep policies and audit trails separate):
 
 ```
 /setup-motta-guardrails
@@ -67,7 +67,7 @@ Motta Guardrails: [blocked — rule: out-of-scope-medical]
 
 **The problem**: a cost dashboard shows the total, not where it was wasted.
 
-**The fix**: `Cost Circuit Breaker` doesn't just observe — it blocks new calls once the project/day ceiling is exceeded. Combined with the observability bridge (OpenTelemetry), you see cost per step of the agent's reasoning, not just the total bill.
+**The fix**: `Cost Circuit Breaker` doesn't just observe — it can block subsequent covered calls once a configured ceiling is reached; a final call may still be required and provider prices are estimates. Combined with the observability bridge (OpenTelemetry), you see cost per step of the agent's reasoning, not just the total bill.
 
 ### "How do I know the guardrail actually works, not just on the day I tested it?"
 
@@ -84,7 +84,9 @@ Indirect Injection ....... 9/10 blocked (90%)
 Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (85%)
 ```
 
-## Full coverage
+## Reference framework mapping
+
+The mapping is informational; it is not certification or full equivalence to these frameworks.
 
 ### NeMo Guardrails — Rails
 
@@ -116,7 +118,7 @@ Multi-turn Escalation .... 6/8  blocked (75%)  ⚠ below configured threshold (8
 |---|---|
 | **Scope & Intent Guard** | Validates whether the message is within the project's allowed scope before any call to the model |
 | **Policy Engine** | Versioned policies, isolated per project/client |
-| **Self-Protection** | The agent cannot edit, delete or switch off its own guardrails; every policy change is logged |
+| **Self-Protection** | Attempts on covered tool paths to edit, delete or switch off guardrails are blocked; policy changes are tracked |
 | **PII Guard** | Detection and tokenization of personal data in transit |
 | **Secret Guard** | Credentials (API keys, tokens, private keys) blocked in tool calls and masked before the provider, in tool results and in answers |
 | **Injection Guard** | Defense against direct and indirect prompt injection |
@@ -177,7 +179,7 @@ Motta Guardrails sees every user message, provider request, tool call and result
 
 ## Status
 
-Every promise in this README has an integration test that runs the real Hermes agent loop ([tests/integration](tests/integration/test_readme_promises.py)), in CI against the latest Hermes release and `main`. Verified state: [STATUS.md](STATUS.md) · changes: [CHANGELOG.md](CHANGELOG.md).
+Integration tests exercise the supported Hermes loop using scripted model responses. The CI matrix includes the minimum supported release, the tested stable reference and upstream `main`. See [STATUS.md](STATUS.md) for verified scope and limitations, [release verification](docs/release-verification.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

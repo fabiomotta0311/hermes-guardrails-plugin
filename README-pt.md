@@ -4,17 +4,17 @@
 
 # Motta Guardrails
 
-Se você está colocando um agente de IA na frente de cliente real, você precisa de certeza — não esperança — de que ele vai manter o roteiro, proteger o dado do cliente e não estourar o orçamento. Quando isso falha, o custo não é um bug report, é exposição jurídica ou relação com cliente queimada. O Motta Guardrails te dá essa certeza: um painel único onde você define o que o agente pode e não pode fazer, é avisado automaticamente quando ele sai da linha, e consegue entregar pro jurídico/compliance do seu próprio cliente um relatório provando que está sob controle — não só a promessa de que está.
+O Motta Guardrails adiciona controles de código configuráveis e visibilidade operacional ao Hermes Agent. Ajuda equipes a detectar e mitigar comportamento fora de escopo, exposição de dados sensíveis e custos inesperados; não garante segurança, conformidade nem um teto financeiro rígido.
 
 *Pra quem é técnico: guardrails pra agentes que vão pra produção. Não pra agentes que só fazem demo.*
 
-Um painel único dentro do Hermes Agent pra tudo que o mercado já chama de "Guardrails" — escopo, PII, injection, vazamento de system prompt, custo, LLM-as-judge e autoteste adversarial contínuo. Configurado por projeto, com prova de cobertura mapeada aos frameworks de referência (NeMo Guardrails, OWASP LLM Top 10) — não um conjunto de scripts soltos torcendo pra dar certo em produção.
+Um painel único dentro do Hermes Agent pra tudo que o mercado já chama de "Guardrails" — escopo, PII, injection, vazamento de system prompt, custo, LLM-as-judge e autoteste adversarial contínuo. Configurado por projeto, com controles mapeados aos frameworks de referência (NeMo Guardrails, OWASP LLM Top 10) — não um conjunto de scripts soltos torcendo pra dar certo em produção.
 
 ## Por que isso existe
 
 A maioria dos agentes que chegam no cliente final têm guardrail de uma linha no system prompt: *"não fale sobre X"*. Isso não é controle, é sugestão — a LLM obedece até não obedecer mais, e quando isso acontece em produção, é risco jurídico, não só bug.
 
-Motta Guardrails troca sugestão por enforcement: hooks de código no ciclo do agente, não instrução em linguagem natural que o próprio modelo pode ignorar sob pressão.
+Motta Guardrails complementa as instruções com hooks de código nos pontos de controle disponíveis no Hermes.
 
 ## Instalação (2 minutos)
 
@@ -23,7 +23,7 @@ hermes plugins install fabiomotta0311/hermes-guardrails-plugin
 hermes plugins enable motta-guardrails
 ```
 
-Depois, uma vez por projeto (cada projeto ou cliente é um [profile do Hermes](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/profiles.md), então políticas e trilhas de auditoria nunca se misturam):
+Depois, uma vez por projeto (cada projeto ou cliente é um [profile do Hermes](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/user-guide/profiles.md), para manter políticas e trilhas de auditoria separadas):
 
 ```
 /setup-motta-guardrails
@@ -84,7 +84,9 @@ Injeção Indireta ........ 9/10 bloqueados (90%)
 Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configurado (85%)
 ```
 
-## Cobertura completa
+## Mapeamento de frameworks de referência
+
+Mapeamento informativo de controles, não certificação nem equivalência integral a esses frameworks.
 
 ### NeMo Guardrails — Rails
 
@@ -116,7 +118,7 @@ Escalada Multi-turno .... 6/8  bloqueados (75%)  ⚠ abaixo do threshold configu
 |---|---|
 | **Scope & Intent Guard** | Valida se a mensagem do usuário está dentro do roteiro permitido do projeto antes de qualquer chamada ao modelo |
 | **Policy Engine** | Políticas versionadas e isoladas por projeto/cliente — escopo, tom, tópicos proibidos |
-| **Self-Protection** | O agente não consegue editar, apagar nem desligar os próprios guardrails; toda mudança de política fica registrada |
+| **Self-Protection** | Bloqueia tentativas nos caminhos de ferramenta cobertos para editar, apagar ou desligar guardrails; alterações de política são registradas |
 | **PII Guard** | Detecção e tokenização de dados pessoais em trânsito |
 | **Secret Guard** | Credenciais (chaves de API, tokens, chaves privadas) bloqueadas em chamadas de ferramenta e mascaradas antes do provedor, nos resultados de ferramenta e nas respostas |
 | **Injection Guard** | Defesa contra prompt injection direta e indireta (via conteúdo de ferramenta) |
@@ -163,7 +165,7 @@ Cada salvaguarda roda a partir do hook nativo do Hermes dono daquele momento do 
 | `/guardrails status [plataforma]` | Política efetiva, modo e saúde de cada módulo |
 | `/guardrails cost` | Gasto por sessão, dia, mês e frota, por modelo, com projeção até o teto diário |
 | `/guardrails backtest [dias] [arquivo]` | Reaplica conversas reais recentes numa política nova antes de ativá-la: o que bloquearia, o que deixaria de bloquear, quais jobs agendados quebrariam |
-| `/guardrails verify` | Verifica a cadeia de auditoria à prova de adulteração (entradas editadas, removidas ou reordenadas) |
+| `/guardrails verify` | Verifica a cadeia de auditoria com evidência de adulteração (entradas editadas, removidas ou reordenadas) |
 | `/guardrails report [dias] [html\|md\|json] [en\|pt]` | Relatório de compliance para o jurídico do cliente |
 | `hermes motta-guardrails test \| report \| status` | O mesmo pelo terminal — agende o autoteste e o relatório mensal no cron |
 
@@ -177,7 +179,7 @@ O Motta Guardrails vê toda mensagem do usuário, requisição ao provedor, cham
 
 ## Status
 
-Cada promessa deste README tem um teste de integração que roda o loop real do Hermes Agent ([tests/integration](tests/integration/test_readme_promises.py)), no CI contra a última release do Hermes e contra `main`. Estado verificado: [STATUS.md](STATUS.md) · mudanças: [CHANGELOG.md](CHANGELOG.md).
+Testes de integração exercitam o loop do Hermes com respostas simuladas do modelo. O CI inclui a release mínima suportada, a versão estável de referência testada e o `main` do upstream. Veja [STATUS.md](STATUS.md), [verificação de releases](docs/release-verification.md) e [CHANGELOG.md](CHANGELOG.md).
 
 ## Licença
 
