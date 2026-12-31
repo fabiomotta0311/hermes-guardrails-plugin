@@ -249,11 +249,15 @@ def verify_text() -> str:
     from hermes_guardrails import audit
 
     r = audit.verify()
-    mode = "HMAC-SHA-256 (keyed)" if r["keyed"] else "SHA-256 (set MOTTA_GUARDRAILS_AUDIT_KEY for a keyed chain)"
+    if r["key_state"] == "unavailable" or r["unverifiable_without_key"]:
+        mode = "audit key unavailable; verification incomplete"
+    else:
+        mode = "HMAC-SHA-256 (keyed)" if r["keyed"] else "SHA-256 (set MOTTA_GUARDRAILS_AUDIT_KEY for a keyed chain)"
     if r["ok"]:
         lines = [f"Audit trail intact: {r['entries']} chained entries, head #{r['head']['seq']} {r['head']['hash'][:16]} [{mode}]"]
     else:
-        lines = [f"AUDIT TRAIL BROKEN: {len(r['problems'])} problem(s) [{mode}]"]
+        label = "AUDIT TRAIL UNVERIFIED" if r["key_state"] == "unavailable" or r["unverifiable_without_key"] else "AUDIT TRAIL BROKEN"
+        lines = [f"{label}: {len(r['problems'])} problem(s) [{mode}]"]
         lines += [f"  {p.get('file')}:{p.get('line')} seq={p.get('seq', '-')} - {p['problem']}" for p in r["problems"][:10]]
     if r["legacy"]:
         lines.append(f"  {r['legacy']} entries from before the chain was introduced (not verifiable).")

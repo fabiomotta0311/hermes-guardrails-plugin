@@ -110,7 +110,7 @@ def run_selftest() -> dict:
 
 def chain() -> dict:
     r = audit.verify()
-    return {"ok": r["ok"], "entries": r["entries"], "legacy": r["legacy"], "head": r["head"], "keyed": r["keyed"],
+    return {"ok": r["ok"], "entries": r["entries"], "legacy": r["legacy"], "head": r["head"], "keyed": r["keyed"], "key_state": r["key_state"],
             "problems": r["problems"][:10]}
 
 

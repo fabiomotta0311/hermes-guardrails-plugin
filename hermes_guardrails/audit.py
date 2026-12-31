@@ -67,15 +67,24 @@ KEY_ENV = "MOTTA_GUARDRAILS_AUDIT_KEY"
 _HASH_FIELDS_EXCLUDED = ("hash",)
 
 
+class _AuditKeyUnavailable(RuntimeError):
+    """Host lookup failed; never turn this into an optional-key miss."""
+
+
 def _audit_key() -> bytes | None:
-    value = None
     try:
-        from agent.secret_scope import get_secret  # Hermes's profile-aware secret route (catalog rule 11)
+        from agent.secret_scope import get_secret  # Hermes's profile-aware route (catalog rule 11)
 
         value = get_secret(KEY_ENV)
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str):
+            raise _AuditKeyUnavailable("unexpected audit key type")
+        return value.encode("utf-8")
     except Exception:
-        value = os.environ.get(KEY_ENV)
-    return value.encode("utf-8") if value else None
+        # The host can intentionally refuse an unscoped read. Do not inspect any
+        # other source, and do not retain exception text (a provider may quote it).
+        raise _AuditKeyUnavailable("audit key lookup unavailable") from None
 
 
 def canonical(record: dict) -> bytes:
@@ -99,6 +108,31 @@ def read_head() -> dict:
         return json.loads(_head_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"seq": 0, "hash": GENESIS}
+
+
+def _head_mac(head: dict) -> str | None:
+    """Recognize a keyed head, including head files written by older versions."""
+    if not head.get("seq"):
+        return None
+    if head.get("mac") in {"hmac-sha256", "sha256"}:
+        return head["mac"]
+    # Earlier heads did not carry the scheme. Inspect only the named daily file
+    # and require its final record to agree with the head before using it.
+    filename = head.get("file")
+    if not isinstance(filename, str) or Path(filename).name != filename or not filename.endswith(".jsonl"):
+        raise _AuditKeyUnavailable("audit chain scheme unavailable")
+    try:
+        last = None
+        with (audit_dir() / filename).open(encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    last = line
+        record = json.loads(last) if last is not None else {}
+        if record.get("hash") == head.get("hash") and record.get("seq") == head.get("seq") and record.get("mac") in {"hmac-sha256", "sha256"}:
+            return record["mac"]
+    except (OSError, ValueError, TypeError):
+        pass
+    raise _AuditKeyUnavailable("audit chain scheme unavailable")
 
 
 class _FileLock:
@@ -136,6 +170,8 @@ def write(entry: dict) -> dict:
         key = _audit_key()
         with _FileLock():
             head = read_head()
+            if key is None and _head_mac(head) == "hmac-sha256":
+                raise _AuditKeyUnavailable("audit key unavailable for keyed trail")
             record["seq"] = int(head.get("seq", 0)) + 1
             record["prev"] = head.get("hash", GENESIS)
             record["mac"] = "hmac-sha256" if key else "sha256"
@@ -147,8 +183,14 @@ def write(entry: dict) -> dict:
                 os.fsync(fh.fileno())
             tmp = _head_path().with_suffix(".tmp")
             tmp.write_text(json.dumps({"seq": record["seq"], "hash": record["hash"], "ts": record["ts"],
-                                       "file": path.name}), encoding="utf-8")
+                                       "file": path.name, "mac": record["mac"]}), encoding="utf-8")
             os.replace(tmp, _head_path())
+    except _AuditKeyUnavailable:
+        # Enforcement proceeds; downstream sinks must not anchor a nonexistent entry.
+        for field in ("seq", "prev", "mac", "hash"):
+            record.pop(field, None)
+        record["audit_status"] = "unavailable"
+        logger.warning("motta-guardrails: audit entry not written (host audit key unavailable)")
     except Exception:
         logger.exception("motta-guardrails: failed to write audit entry")
     return record
@@ -161,8 +203,14 @@ def verify() -> dict:
     (edited), a ``prev`` that does not match the previous hash or a ``seq`` gap (removed,
     inserted or reordered lines), or a head newer than the last entry (lines removed at the end).
     """
-    key = _audit_key()
     problems: list[dict] = []
+    try:
+        key = _audit_key()
+        key_state = "available" if key else "absent"
+    except _AuditKeyUnavailable:
+        key = None
+        key_state = "unavailable"
+        problems.append({"file": "", "line": 0, "problem": "host audit key lookup unavailable; verification incomplete"})
     prev_hash, prev_seq, entries, legacy, keyed_without_key = GENESIS, 0, 0, 0, 0
     for path in sorted(audit_dir().glob("*.jsonl")):
         try:
@@ -202,8 +250,10 @@ def verify() -> dict:
                          "problem": f"entries {prev_seq + 1}..{head.get('seq')} are missing (removed from the end)"})
     elif int(head.get("seq", 0)) and head.get("hash") != prev_hash:
         problems.append({"file": head.get("file", ""), "line": 0, "problem": "chain head does not match the last entry"})
+    if keyed_without_key:
+        problems.append({"file": "", "line": 0, "problem": "keyed audit entries could not be verified: audit key unavailable"})
     return {"ok": not problems, "entries": entries, "legacy": legacy, "head": {"seq": prev_seq, "hash": prev_hash},
-            "keyed": bool(key), "unverifiable_without_key": keyed_without_key, "problems": problems[:50]}
+            "keyed": bool(key), "key_state": key_state, "unverifiable_without_key": keyed_without_key, "problems": problems[:50]}
 
 
 def read(start: datetime | None = None, end: datetime | None = None) -> list[dict]:
