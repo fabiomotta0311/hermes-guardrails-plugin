@@ -58,6 +58,11 @@ jobs:
         working-directory: plugin
         run: $PY -u .github/scripts/validate_plugin.py
 
+      - name: Native source archive and version identity
+        if: matrix.hermes == 'v1.1.2'
+        working-directory: plugin
+        run: $PY .github/scripts/release_evidence.py --ref "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/guardrails-evidence"
+
       - name: Runtime plugin doctor (current stable release)
         if: matrix.hermes == 'v1.1.2'
         working-directory: plugin
