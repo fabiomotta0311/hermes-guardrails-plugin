@@ -170,7 +170,7 @@ def _drills(start, end) -> dict:
 def _integrity() -> dict:
     result = audit.verify()
     return {"ok": result["ok"], "entries": result["entries"], "legacy": result["legacy"],
-            "head_seq": result["head"]["seq"], "head_hash": result["head"]["hash"], "keyed": result["keyed"],
+            "head_seq": result["head"]["seq"], "head_hash": result["head"]["hash"], "keyed": result["keyed"], "key_state": result["key_state"],
             "problems": result["problems"][:5]}
 
 
