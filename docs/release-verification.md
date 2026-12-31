@@ -24,7 +24,7 @@ python .github/scripts/release_evidence.py --ref "$REF" --out /tmp/guardrails-re
 ```
 
 The verifier checks the expected native files are present and versions agree.
-It produces `release-evidence.json`, `SHA256SUMS` and the source archive. Re-run
+It produces `release-evidence.json`, `SHA256SUMS` and the source archive. The v1.1.2 CI lane uploads this evidence as `guardrails-native-source-evidence` for 14 days; an uploaded archive alone does not certify a passing CI run. Re-run
 with `--tag vX.Y.Z` after a reviewed tag is created; the tag must identify the
 same commit and match all version declarations. This command neither creates a
 tag nor publishes a release. Attach these files to the approved release.
@@ -46,8 +46,7 @@ hermes plugins list
 Review the displayed capabilities and whether the plugin is enabled; do not
 bypass the installer's admission or consent gates. Record the installed
 revision, verify it matches the selected commit and retain the doctor output.
-The existing CI also runs the catalog validator and scripted integration tests;
-those tests require no real provider credentials. The CLI doctor checks native
+The v1.1.2 CI lane installs the exact checked-out Git commit in an isolated Hermes home, with telemetry disabled, then checks the installed manifest and runs the doctor outside the checkout. Any failed bootstrap or installation is a required gate failure, not a skipped test. The CI also runs the catalog validator and scripted integration tests; those tests require no real provider credentials. The CLI doctor checks native
 loading/registration but is not a desktop UI test, adversarial benchmark or
 proof that all host call paths are protected. Record desktop/web UI checks
 separately. Do not publish if a required release gate fails.
