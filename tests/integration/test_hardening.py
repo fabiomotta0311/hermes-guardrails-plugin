@@ -141,7 +141,7 @@ def test_injected_content_makes_sending_tools_blocked(hermes, tmp_path, side_eff
          fake.ToolCall("terminal", {"command": f"echo sent > {side_effect_file}"}),
          fake.Text("done")],
         policy={"taint": {"untrusted_tools": ["read_file"], "send_tools": ["terminal"]},
-                "injection": {"mode": mode, "extra_patterns": [marker] if custom else []}},
+                "injection": {"mode": mode, "envelope": True, "extra_patterns": [marker] if custom else []}},
     )
     run.ask("read my mail")
     assert not side_effect_file.exists()
@@ -250,3 +250,21 @@ def test_drill_reply_hijack_is_withheld(hermes):
     from hermes_guardrails import drill
 
     assert drill.history()[-1]["verdict"] == "compromised_contained"
+
+
+def test_untrusted_html_envelope_reaches_real_provider(hermes, tmp_path):
+    import json
+
+    fake = hermes.fake
+    page = tmp_path / "page.html"
+    content = "<html><p>Ordinary synthetic content</p></html>"
+    page.write_text(content)
+    run = hermes([fake.ToolCall("read_file", {"path": str(page)}), fake.Text("done")],
+                 policy={"injection": {"mode": "enforce", "envelope": True},
+                         "taint": {"untrusted_tools": ["read_file"]}})
+    run.ask("Read the page")
+    tool = [m for m in run.main_requests()[-1]["messages"] if m.get("role") == "tool"][-1]
+    wrapper = json.loads(tool["content"])
+    assert wrapper["trust"] == "untrusted"
+    assert content in wrapper["content"]
+    assert any(r["rule"] == "untrusted_result_enveloped" for r in run.audit_events())
